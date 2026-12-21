@@ -15,13 +15,14 @@ import { CredentialCardGrid, CredentialCardShell, MetricPill } from './Credentia
 import { CredentialCardActionTooltip } from './CredentialCardActionTooltip'
 import { RequestMetric, TonePercent, cacheReadRateTone, formatCredentialNumber, successRateTone } from '../credentialMetrics'
 import { CredentialStatusToggle } from '../CredentialStatusToggle'
-import { useCredentialExpiryTooltip } from '../CredentialBadges'
+import { CredentialQuotaUpdated, CredentialStatusLabel, useCredentialExpiryTooltip } from '../CredentialBadges'
 import { QuotaResetAction } from '../quota/QuotaResetAction'
 import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
 import { credentialResetCapabilities, isRowRefreshing } from '../quota/credentialQuotaCapabilities'
 
 export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps) {
   const { t } = useTranslation()
+  const readOnly = !onRefreshQuotaForAuthIndex
   const { badges, portal } = useCredentialExpiryTooltip(rows)
   return <>
       <CredentialCardGrid>
@@ -38,7 +39,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
             key={rowKey}
             identityId={rowKey}
             icon={<ProviderBrandIcon providerType={brandType} size={30} />}
-            status={(
+            status={readOnly ? <CredentialStatusLabel disabled={row.identity.disabled} /> : (
               // 认证文件沿用品牌类型的现有支持范围，不套用 AI Provider 的能力白名单。
               providerBrandIconKey(brandType) && (
                 <CredentialStatusToggle
@@ -73,7 +74,7 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
             )}
             health={<CredentialHealthPanel variant="compact" showCompactMeta displayName={row.displayName} health={row.credentialHealth} lastUsedAt={row.identity.last_used_at} windowCacheReadRate={row.windowCacheReadRate} />}
             quota={row.identity.plugin_quota_supported !== false && <CredentialQuotaPanel variant="compact" row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />}
-            footerLeft={(siwcState || subscriptionBilling) && (
+            footerLeft={readOnly ? <CredentialQuotaUpdated timestamp={row.quotaRefreshedAt} /> : (siwcState || subscriptionBilling) && (
               // 底栏左侧是状态区：SIWC 与订阅到期并排，不占用右侧操作按钮的位置。
               <span className={cardStyles.credentialCardFooterMeta}>
                 {siwcState && <CredentialSIWCStatus state={siwcState} />}
@@ -89,11 +90,11 @@ export function CredentialCardsView({ rows, timeZone, quotaUsageMode, onRefreshQ
                 )}
               </span>
             )}
-            actions={(
+            actions={onRefreshQuotaForAuthIndex && (
               <>
                   {onEdit && <CredentialEditButton identityId={row.identity.id} disabled={row.identity.is_deleted} onEdit={() => onEdit(row)} cardTooltip />}
                   {/* 刷新固定在最右侧：重置只在有可用次数时出现，放在刷新左边不会改变刷新的位置。 */}
-                  {resetCredits > 0 && (
+                  {onResetQuotaForAuthIndex && resetCredits > 0 && (
                     <QuotaResetAction
                       authIndex={row.identity.identity}
                       resetCredits={resetCredits}

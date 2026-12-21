@@ -14,7 +14,7 @@ import { CredentialAliasEditor } from '../CredentialAliasEditor'
 import { CredentialHealthPanel } from '../CredentialHealthPanel'
 import { CredentialStatusToggle } from '../CredentialStatusToggle'
 import { RequestMetric, TonePercent, cacheReadRateTone, formatCredentialNumber, successRateTone } from '../credentialMetrics'
-import { useCredentialExpiryTooltip } from '../CredentialBadges'
+import { CredentialQuotaUpdated, CredentialStatusLabel, useCredentialExpiryTooltip } from '../CredentialBadges'
 import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
 import { QuotaResetAction } from '../quota/QuotaResetAction'
 import { credentialResetCapabilities, isRowRefreshing } from '../quota/credentialQuotaCapabilities'
@@ -22,6 +22,7 @@ import { CredentialRowShell, CredentialTableHeader, ListMetric } from './Credent
 
 export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal }: CredentialViewProps & { contentMode: CredentialListContentMode }) {
   const { t } = useTranslation()
+  const readOnly = !onRefreshQuotaForAuthIndex
   const { badges, portal } = useCredentialExpiryTooltip(rows)
   const showHealthMode = contentMode === 'health'
   return <>
@@ -49,7 +50,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
             icon={(
               // 凭证 type 直接来自 CPA，可能是不认识的类型；没有品牌图标的类型不给开关，
               // 否则左侧图标槽位会变成一个看不见却可点、可 Tab 的按钮。
-              providerBrandIconKey(brandType) ? (
+              !readOnly && providerBrandIconKey(brandType) ? (
                 <CredentialStatusToggle
                   providerType={brandType}
                   displayName={row.displayName}
@@ -83,7 +84,10 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
               </button>
             ) : <span>{row.displayName}</span>}
             subtitle={badges(row, onSavePriority)}
-            status={(siwcState || subscriptionBilling) && <>
+            status={readOnly ? <>
+              <CredentialStatusLabel disabled={row.identity.disabled} />
+              <CredentialQuotaUpdated timestamp={row.quotaRefreshedAt} />
+            </> : (siwcState || subscriptionBilling) && <>
               {siwcState && <CredentialSIWCStatus state={siwcState} className={listStyles.credentialListSIWCStatus} />}
               {subscriptionBilling && (
                 <CredentialSubscriptionTimer
@@ -109,12 +113,14 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
             rowClassName={listStyles.credentialsRow}
             side={showHealthMode ? (
               <CredentialHealthPanel displayName={row.displayName} health={row.credentialHealth} lastUsedAt={row.identity.last_used_at} statsUpdatedAt={row.identity.stats_updated_at} windowCacheReadRate={row.windowCacheReadRate} />
-            ) : row.identity.plugin_quota_supported === false ? null : (
+            ) : row.identity.plugin_quota_supported === false ? null : readOnly ? (
+              <CredentialQuotaPanel row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />
+            ) : (
               <div className={listStyles.credentialQuotaSideWithAction}>
                 <CredentialQuotaPanel row={row} quotaUsageMode={quotaUsageMode} timeZone={timeZone} />
                 <div className={listStyles.credentialQuotaActionStack}>
                   {/* reset 按钮只在官方缓存给出可用次数时展示；refresh 始终保留在右侧列居中位置。 */}
-                  {resetCredits > 0 && (
+                  {onResetQuotaForAuthIndex && resetCredits > 0 && (
                     <QuotaResetAction
                       variant="list"
                       authIndex={row.identity.identity}

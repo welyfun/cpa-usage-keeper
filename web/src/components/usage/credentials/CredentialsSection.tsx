@@ -23,7 +23,7 @@ import { isRowRefreshing } from './quota/credentialQuotaCapabilities'
 import { QuotaInspectionModal } from './inspection/QuotaInspectionModal'
 import { inspectionIndicatorTone } from './inspection/quotaInspectionModel'
 
-interface CredentialsSectionProps {
+interface CredentialBrowserProps {
   rows: CredentialRow[]
   timeZone?: string
   total: number
@@ -37,23 +37,26 @@ interface CredentialsSectionProps {
   onViewModeChange: (mode: CredentialViewMode) => void
   listContentMode?: CredentialListContentMode
   onListContentModeChange?: (mode: CredentialListContentMode) => void
+  onPageChange: (page: number) => void
+  onPageSizeChange: (pageSize: number) => void
+  onActiveOnlyChange: (activeOnly: boolean) => void
+  onSortChange: (sort: UsageIdentityPageSort) => void
+  onOpenDetails?: (row: CredentialRow) => void
+}
+
+interface CredentialsSectionProps extends CredentialBrowserProps {
   quotaRefreshing: boolean
   quotaRefreshError: string
   quotaInspectionStatus: UsageQuotaInspectionStatusResponse | null
   quotaInspectionLoading: boolean
   quotaInspectionStarting: boolean
   quotaInspectionError: string
-  onPageChange: (page: number) => void
-  onPageSizeChange: (pageSize: number) => void
-  onActiveOnlyChange: (activeOnly: boolean) => void
-  onSortChange: (sort: UsageIdentityPageSort) => void
   onRefreshQuota: () => Promise<void>
   onRefreshQuotaForAuthIndex: (authIndex: string) => Promise<void>
   onResetQuotaForAuthIndex: (authIndex: string, selection?: UsageQuotaResetSelection) => Promise<UsageQuotaResetResponse | void>
   /** 编辑行消失时，焦点留在当前列表的原生筛选控件，不改变页面容器。 */
   editFallbackRef?: Ref<HTMLInputElement>
   onEdit?: (row: CredentialRow) => void
-  onOpenDetails?: (row: CredentialRow) => void
   /** 正在写入上游状态的 Keeper identity id 集合，用于阻止重复点击。 */
   statusPendingIdentityIds?: ReadonlySet<string>
   onToggleStatus?: (identityId: string, authIndex: string, disabled: boolean) => void
@@ -66,7 +69,14 @@ interface CredentialsSectionProps {
   onAfterInvalidAccountAction?: () => Promise<void>
 }
 
-export function CredentialsSection({ rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange, listContentMode: controlledListContentMode, onListContentModeChange, quotaRefreshing, quotaRefreshError, quotaInspectionStatus, quotaInspectionLoading, quotaInspectionStarting, quotaInspectionError, onPageChange, onPageSizeChange, onActiveOnlyChange, onSortChange, onRefreshQuota, onRefreshQuotaForAuthIndex, onResetQuotaForAuthIndex, editFallbackRef, onEdit, onOpenDetails, statusPendingIdentityIds, onToggleStatus, onSavePriority, subscriptionRenewals, onRenewSubscription, onUndoSubscriptionRenewal, onRefreshInspectionStatus, onStartInspection, onAfterInvalidAccountAction }: CredentialsSectionProps) {
+// 只读页面仅接收展示数据和筛选回调，不挂载巡检、刷新或编辑入口。
+export function CredentialsSection(props: CredentialsSectionProps | (CredentialBrowserProps & { readOnly: true })) {
+  const {
+    rows, timeZone, total, page, totalPages, pageSize, activeOnly, sort, loading, viewMode, onViewModeChange,
+    listContentMode: controlledListContentMode, onListContentModeChange, onPageChange, onPageSizeChange,
+    onActiveOnlyChange, onSortChange, onOpenDetails,
+  } = props
+  const management = 'readOnly' in props ? undefined : props
   const { t } = useTranslation()
   const [inspectionOpen, setInspectionOpen] = useState(false)
   const [quotaUsageMode, setQuotaUsageMode] = useState<QuotaUsageMode>('current')
@@ -82,13 +92,12 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
     }
     persistCredentialListContentMode(mode)
   }
-  const canRefresh = rows.some((row) => row.identity.plugin_quota_supported !== false && !isRowRefreshing(row) && !row.identity.is_deleted) && !quotaRefreshing
-  const inspectionTone = inspectionIndicatorTone(quotaInspectionStatus)
+  const canRefresh = management && !management.quotaRefreshing && rows.some((row) => row.identity.plugin_quota_supported !== false && !isRowRefreshing(row) && !row.identity.is_deleted)
+  const inspectionTone = inspectionIndicatorTone(management?.quotaInspectionStatus ?? null)
   const openInspection = () => {
     setInspectionOpen(true)
-    void onRefreshInspectionStatus()
+    void management?.onRefreshInspectionStatus()
   }
-
 
   return (
     <>
@@ -96,7 +105,7 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
         title={t('usage_stats.credentials_title')}
         viewMode={viewMode}
         contentClassName={viewMode === 'cards' ? cardStyles.cardContent : listStyles.listContent}
-        titleHelp={(
+        titleHelp={!management ? <span className={styles.viewerMeta}>{t('usage_stats.credentials_viewer_scope')}</span> : (
           <CredentialViewHelp
             mode={viewMode}
             label={t('usage_stats.credentials_view_help_label')}
@@ -107,7 +116,7 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
           <div className={styles.credentialsTitleControls}>
             <div className={styles.credentialFilterGroup}>
               <SwitchControl
-                ref={editFallbackRef}
+                ref={management?.editFallbackRef}
                 checked={activeOnly}
                 label={t('usage_stats.credentials_active_only')}
                 variant="pill"
@@ -126,7 +135,7 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
             </>}
           </div>
         )}
-        actions={(
+        actions={management && (
           <div className={styles.credentialSectionActionButtons}>
             <MainActionButton
               type="button"
@@ -140,31 +149,23 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
             </MainActionButton>
             <MainActionButton
               type="button"
-              onClick={() => void onRefreshQuota()}
+              onClick={() => void management.onRefreshQuota()}
               disabled={!canRefresh}
-              loading={quotaRefreshing}
+              loading={management.quotaRefreshing}
             >
-              {!quotaRefreshing && <IconRefreshCw size={12} />}
-              <span>{quotaRefreshing ? t('usage_stats.credentials_quota_refreshing') : t('usage_stats.credentials_quota_refresh_current_page')}</span>
+              {!management.quotaRefreshing && <IconRefreshCw size={12} />}
+              <span>{management.quotaRefreshing ? t('usage_stats.credentials_quota_refreshing') : t('usage_stats.credentials_quota_refresh_current_page')}</span>
             </MainActionButton>
           </div>
         )}
       >
       {/* 批量刷新失败显示在区块顶部，单行任务失败显示在对应限额位置。 */}
-      {quotaRefreshError && <div className={styles.credentialInlineError}>{quotaRefreshError}</div>}
+      {management?.quotaRefreshError && <div className={styles.credentialInlineError}>{management.quotaRefreshError}</div>}
       {loading && rows.length === 0 && <div className={styles.credentialEmptyState}>{t('common.loading')}</div>}
       {!loading && rows.length === 0 && <div className={styles.credentialEmptyState}>{t('usage_stats.credentials_empty')}</div>}
       {viewMode === 'cards'
-        ? <CredentialCardsView rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode}
-            onRefreshQuotaForAuthIndex={onRefreshQuotaForAuthIndex} onResetQuotaForAuthIndex={onResetQuotaForAuthIndex}
-            onEdit={onEdit} onOpenDetails={onOpenDetails} statusPendingIdentityIds={statusPendingIdentityIds}
-            onToggleStatus={onToggleStatus} onSavePriority={onSavePriority}
-            subscriptionRenewals={subscriptionRenewals} onRenewSubscription={onRenewSubscription} onUndoSubscriptionRenewal={onUndoSubscriptionRenewal} />
-        : <CredentialListView rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode} contentMode={listContentMode}
-            onRefreshQuotaForAuthIndex={onRefreshQuotaForAuthIndex} onResetQuotaForAuthIndex={onResetQuotaForAuthIndex}
-            onEdit={onEdit} onOpenDetails={onOpenDetails} statusPendingIdentityIds={statusPendingIdentityIds}
-            onToggleStatus={onToggleStatus} onSavePriority={onSavePriority}
-            subscriptionRenewals={subscriptionRenewals} onRenewSubscription={onRenewSubscription} onUndoSubscriptionRenewal={onUndoSubscriptionRenewal} />}
+        ? <CredentialCardsView {...management} rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode} onOpenDetails={onOpenDetails} />
+        : <CredentialListView {...management} rows={rows} timeZone={timeZone} quotaUsageMode={quotaUsageMode} onOpenDetails={onOpenDetails} contentMode={listContentMode} />}
       <CredentialsPagination
         className={viewMode === 'cards' ? cardStyles.cardPagination : undefined}
         controlsClassName={viewMode === 'cards' ? cardStyles.cardPaginationControls : undefined}
@@ -180,7 +181,7 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
           { value: 'total_tokens', label: t('usage_stats.credentials_sort_total_tokens') },
           { value: 'last_used_at', label: t('usage_stats.credentials_sort_last_used') },
           { value: 'subscription_period_end', label: t('usage_stats.credentials_sort_subscription_period_end') },
-        ]}
+        ].filter(({ value }) => management || (value !== 'priority' && value !== 'subscription_period_end'))}
         previousLabel={t('usage_stats.previous_page')}
         nextLabel={t('usage_stats.next_page')}
         rowsPerPageLabel={t('usage_stats.rows_per_page')}
@@ -189,17 +190,17 @@ export function CredentialsSection({ rows, timeZone, total, page, totalPages, pa
         onSortChange={(nextSort) => onSortChange(nextSort as UsageIdentityPageSort)}
       />
       </CredentialSectionShell>
-      <QuotaInspectionModal
+      {management && <QuotaInspectionModal
         open={inspectionOpen}
-        status={quotaInspectionStatus}
-        loading={quotaInspectionLoading}
-        starting={quotaInspectionStarting}
-        error={quotaInspectionError}
+        status={management.quotaInspectionStatus}
+        loading={management.quotaInspectionLoading}
+        starting={management.quotaInspectionStarting}
+        error={management.quotaInspectionError}
         onClose={() => setInspectionOpen(false)}
-        onStart={onStartInspection}
-        onRefreshStatus={onRefreshInspectionStatus}
-        onAfterInvalidAccountAction={onAfterInvalidAccountAction}
-      />
+        onStart={management.onStartInspection}
+        onRefreshStatus={management.onRefreshInspectionStatus}
+        onAfterInvalidAccountAction={management.onAfterInvalidAccountAction}
+      />}
     </>
   )
 }

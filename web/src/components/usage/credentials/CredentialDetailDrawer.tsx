@@ -619,41 +619,7 @@ export function CredentialDetailDrawer({
               </Button>
             ) : null}
           </div>
-          <div className={styles.summaryGrid}>
-            <DetailMetric
-              label={t('usage_stats.total_requests')}
-              value={formatCredentialNumber(row.totalRequests)}
-              detail={(
-                <>
-                  <span className={credentialStyles.credentialMetricValueSuccess}>{t('usage_stats.success')} {formatCredentialNumber(row.successCount)}</span>
-                  {' · '}
-                  <span className={credentialStyles.credentialMetricValueDanger}>{t('usage_stats.failure')} {formatCredentialNumber(row.failureCount)}</span>
-                </>
-              )}
-            />
-            {/* 四格都给第二行，避免只有请求总数下面有内容导致高低不齐。 */}
-            <DetailMetric
-              valueTone={successRateTone(row.successRate)}
-              label={t('usage_stats.success_rate')}
-              value={formatCredentialPercent(row.successRate)}
-              detail={row.successRate === null ? undefined : (
-                <span className={styles.summaryRateBar} aria-hidden="true" data-credential-detail-success-bar="">
-                  <span style={{ width: `${Math.min(100, Math.max(0, row.successRate))}%` }} />
-                </span>
-              )}
-            />
-            <DetailMetric
-              label={t(selection.kind === 'credential' && selection.row.tokensEstimated ? 'usage_stats.credentials_plugin_estimate' : 'usage_stats.total_tokens')}
-              value={formatCredentialNumber(row.totalTokens)}
-              detail={<>{t('usage_stats.input_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.inputTokens)}</span></>}
-            />
-            <DetailMetric
-              valueTone={cacheReadRateTone(row.cacheReadRate)}
-              label={t('usage_stats.cache_rate')}
-              value={formatCredentialPercent(row.cacheReadRate)}
-              detail={<>{t('usage_stats.cache_read_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.cacheReadTokens)}</span></>}
-            />
-          </div>
+          <CredentialSummaryGrid selection={selection} />
           </section>
           {/* 累计统计下方一行：订阅（仅认证文件且已设置）与最近运行并排，没有订阅时最近运行占满整行。 */}
           <div className={subscriptionBilling ? `${styles.overviewRow} ${styles.overviewRowSplit}` : styles.overviewRow} data-credential-overview-row="">
@@ -852,6 +818,48 @@ function DrawerQuotaPanel(props: Omit<Parameters<typeof CredentialQuotaPanel>[0]
 function DrawerModelUsage(props: Omit<Parameters<typeof CredentialModelUsage>[0], 'enabled'>) {
   const enabled = useContext(CredentialDetailOpenContext)
   return <CredentialModelUsage {...props} enabled={enabled} />
+}
+
+export function CredentialSummaryGrid({ selection }: { selection: CredentialDetailSelection }) {
+  const { t } = useTranslation()
+  const { row } = selection
+  return (
+    <div className={styles.summaryGrid}>
+      <DetailMetric
+        label={t('usage_stats.total_requests')}
+        value={formatCredentialNumber(row.totalRequests)}
+        detail={(
+          <>
+            <span className={credentialStyles.credentialMetricValueSuccess}>{t('usage_stats.success')} {formatCredentialNumber(row.successCount)}</span>
+            {' · '}
+            <span className={credentialStyles.credentialMetricValueDanger}>{t('usage_stats.failure')} {formatCredentialNumber(row.failureCount)}</span>
+          </>
+        )}
+      />
+      {/* 四格都给第二行，避免只有请求总数下面有内容导致高低不齐。 */}
+      <DetailMetric
+        valueTone={successRateTone(row.successRate)}
+        label={t('usage_stats.success_rate')}
+        value={formatCredentialPercent(row.successRate)}
+        detail={row.successRate === null ? undefined : (
+          <span className={styles.summaryRateBar} aria-hidden="true" data-credential-detail-success-bar="">
+            <span style={{ width: `${Math.min(100, Math.max(0, row.successRate))}%` }} />
+          </span>
+        )}
+      />
+      <DetailMetric
+        label={t(selection.kind === 'credential' && selection.row.tokensEstimated ? 'usage_stats.credentials_plugin_estimate' : 'usage_stats.total_tokens')}
+        value={formatCredentialNumber(row.totalTokens)}
+        detail={<>{t('usage_stats.input_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.inputTokens)}</span></>}
+      />
+      <DetailMetric
+        valueTone={cacheReadRateTone(row.cacheReadRate)}
+        label={t('usage_stats.cache_rate')}
+        value={formatCredentialPercent(row.cacheReadRate)}
+        detail={<>{t('usage_stats.cache_read_tokens')} <span className={styles.summaryDetailValue}>{formatCredentialNumber(row.cacheReadTokens)}</span></>}
+      />
+    </div>
+  )
 }
 
 type DetailMetricTone = 'success' | 'warning' | 'danger' | 'neutral'

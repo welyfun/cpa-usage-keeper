@@ -1,12 +1,25 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PortalTooltip, usePortalTooltip } from '@/components/ui/PortalTooltip'
-import type { CredentialRow } from './credentialViewModels'
+import { formatCredentialTimestamp, type CredentialRow } from './credentialViewModels'
 import { CredentialKimiSiteBadge, kimiCredentialSite } from './CredentialKimiSiteBadge'
 import { CredentialSubscriptionBadge } from './CredentialSubscriptionBadge'
 import { CredentialPriorityEditor } from './CredentialPriorityEditor'
 import type { CredentialViewProps } from './credentialViewProps'
 import styles from './CredentialSections.module.scss'
+
+export function CredentialStatusLabel({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslation()
+  return <span className={styles.viewerMeta}>
+    {t(disabled ? 'usage_stats.credentials_detail_disabled' : 'usage_stats.credentials_detail_enabled')}
+  </span>
+}
+
+export function CredentialQuotaUpdated({ timestamp }: { timestamp?: string }) {
+  const { t } = useTranslation()
+  const time = formatCredentialTimestamp(timestamp)
+  return time ? <span className={styles.viewerMeta}>{t('usage_stats.credentials_quota_updated')} {time}</span> : null
+}
 
 const CREDENTIAL_EXPIRY_TOOLTIP_SAFE_WIDTH = 300
 

@@ -155,6 +155,21 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
+  it('shares global credential statistics with an API key without sharing account details', async () => {
+    const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
+    await login(d)
+    const admin = await (await d.request(api + '/usage/identities/page?auth_type=1&sort=total_requests&page_size=10')).json()
+    await d.request(api + '/auth/logout', { method: 'POST' })
+    await d.request(api + '/auth/api-key-login', payload('POST', { apiKey: DEMO_API_KEY }))
+    const viewer = await (await d.request(api + '/key-credentials')).json()
+    expect(viewer.total_count).toBe(admin.total_count)
+    expect(viewer.identities[0].period_stats.total_requests).toBe(admin.identities[0].total_requests)
+    expect(viewer.identities[0]).not.toHaveProperty('file_name')
+    expect(viewer.identities[0]).not.toHaveProperty('identity')
+    expect((await d.request(api + '/usage/identities/page')).status).toBe(403)
+    d.close()
+  })
+
   it('authenticates in memory, binds multi-key API viewers cleanly, closes sessions and rejects unknown endpoints', async () => {
     const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'), { rankingFetch: fakeRankingService().fetch })
     expect(await (await d.request(api + '/auth/session')).json()).toMatchObject({ authenticated: false })

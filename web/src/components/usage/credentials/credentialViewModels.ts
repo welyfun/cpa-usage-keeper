@@ -71,6 +71,7 @@ export interface CredentialRow {
   quota: UsageQuotaRow[]
   quotaResetCreditsAvailableCount?: number | null
   claudeResetGrants?: ClaudeResetGrantStatus
+  quotaRefreshedAt?: string
   quotaLoading: boolean
   quotaError?: string
   refreshStatus?: 'queued' | 'running' | 'completed' | 'failed'

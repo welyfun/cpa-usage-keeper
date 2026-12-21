@@ -6,6 +6,7 @@ import { ApiError, appPath, clearEmbedSessionToken, getSession, login, loginWith
 import type { AuthRole, AuthSessionAPIKeySummary } from './lib/types';
 import { AppFooter } from './components/AppFooter';
 import { isKeyViewerPath, type KeyViewerPath } from './features/key-viewer';
+import { KeyCredentialsPage } from './pages/KeyCredentialsPage';
 import { KeyRankingPage } from './pages/KeyRankingPage';
 import { KeyAnalysisPage } from './pages/KeyAnalysisPage';
 import { KeyOverviewPage } from './pages/KeyOverviewPage';
@@ -214,6 +215,7 @@ function App() {
   } else if (authRole === 'api_key_viewer') {
     const viewerProps = { rankingEnabled, apiKey: sessionAPIKey, onNavigate: handleKeyViewerNavigate, onAuthRequired: clearSession };
     page = rankingEnabled && keyViewerPath === '/key-ranking' ? <KeyRankingPage {...viewerProps} />
+      : keyViewerPath === '/key-credentials' ? <KeyCredentialsPage {...viewerProps} />
       : keyViewerPath === '/key-analysis' ? <KeyAnalysisPage {...viewerProps} />
       : <KeyOverviewPage page={keyViewerPath === '/key-realtime' ? 'realtime' : 'overview'} firstRevealRegistry={keyViewerFirstRevealRegistry} {...viewerProps} />;
   } else {

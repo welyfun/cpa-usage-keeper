@@ -391,19 +391,23 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 		LastUsedAt:                 item.LastUsedAt,
 		StatsUpdatedAt:             item.StatsUpdatedAt,
 		StatsResetAt:               item.StatsResetAt,
-		PeriodStats: usageIdentityPeriodStats{
-			TotalRequests:   item.TotalRequests - item.ResetTotalRequests,
-			SuccessCount:    item.SuccessCount - item.ResetSuccessCount,
-			FailureCount:    item.FailureCount - item.ResetFailureCount,
-			InputTokens:     item.InputTokens - item.ResetInputTokens,
-			CacheReadTokens: item.CacheReadTokens - item.ResetCacheReadTokens,
-			TotalTokens:     item.TotalTokens - item.ResetTotalTokens,
-		},
-		IsDeleted:        item.IsDeleted,
-		CreatedAt:        item.CreatedAt,
-		UpdatedAt:        item.UpdatedAt,
-		DeletedAt:        item.DeletedAt,
-		CredentialHealth: mapUsageCredentialHealthResponse(health),
+		PeriodStats:                identityPeriodStats(item),
+		IsDeleted:                  item.IsDeleted,
+		CreatedAt:                  item.CreatedAt,
+		UpdatedAt:                  item.UpdatedAt,
+		DeletedAt:                  item.DeletedAt,
+		CredentialHealth:           mapUsageCredentialHealthResponse(health),
+	}
+}
+
+func identityPeriodStats(item entities.UsageIdentity) usageIdentityPeriodStats {
+	return usageIdentityPeriodStats{
+		TotalRequests:   item.TotalRequests - item.ResetTotalRequests,
+		SuccessCount:    item.SuccessCount - item.ResetSuccessCount,
+		FailureCount:    item.FailureCount - item.ResetFailureCount,
+		InputTokens:     item.InputTokens - item.ResetInputTokens,
+		CacheReadTokens: item.CacheReadTokens - item.ResetCacheReadTokens,
+		TotalTokens:     item.TotalTokens - item.ResetTotalTokens,
 	}
 }
 

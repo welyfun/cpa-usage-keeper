@@ -62,6 +62,7 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 		{"viewer comparisons", http.MethodGet, "/key-overview/comparisons", viewer},
 		{"viewer realtime", http.MethodGet, "/key-overview/realtime", viewer},
 		{"viewer analysis", http.MethodGet, "/key-analysis", viewer},
+		{"viewer credentials", http.MethodGet, "/key-credentials", viewer},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := serveCostReadGateRequest(router, test.method, basePath+"/api/v1"+test.path, test.cookie)

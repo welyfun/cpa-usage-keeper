@@ -14,7 +14,7 @@ import type {
   PricingSyncApplyResponse, PricingSyncFetchResponse, QuotaAutoRefreshSchedule, QuotaAutoRefreshSettings,
   SavePricingModelResponse, StartPricingRecalculationResponse, StatusResponse, SubscriptionQuotaAnalysisResponse,
   UpdateCheckResponse, UsageEventModelFilterOptionsResponse,
-  UsageEventSourceFilterOptionsResponse, UsageIdentitiesPageResponse,
+  UsageEventSourceFilterOptionsResponse, UsageIdentitiesPageResponse, KeyCredentialsResponse,
   UsageIdentitiesResponse, UsageIdentity, UsageQuotaCacheItem,
   UsageQuotaCacheResponse, UsageQuotaCheckResponse, UsageQuotaInspectionResult,
   UsageQuotaInspectionStatusResponse, UsageQuotaRefreshRejectedAuthIndex,
@@ -551,7 +551,13 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         return json({ sources } satisfies UsageEventSourceFilterOptionsResponse)
       }
       if (method === 'GET' && path === '/usage/identities') return json({ identities: [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted) } satisfies UsageIdentitiesResponse)
-      if (method === 'GET' && path === '/usage/identities/page') {
+      if (method === 'GET' && (path === '/usage/identities/page' || path === '/key-credentials')) {
+        if (keyOnly) {
+          if (p.get('auth_type') && p.get('auth_type') !== '1') return error('Only credentials are supported', 400)
+          if (!['', 'total_requests', 'total_tokens', 'last_used_at'].includes(p.get('sort') ?? '')) return error('Unsupported credential sort', 400)
+          p.set('auth_type', '1')
+          if (!p.get('sort')) p.set('sort', 'total_requests')
+        }
         let rows = [...identities.keys()].map(identity).filter((i): i is UsageIdentity => !!i && !i.is_deleted)
         if (p.get('auth_type')) rows = rows.filter(i => String(i.auth_type) === p.get('auth_type'))
         if (p.get('active_only') === 'true') rows = rows.filter(i => !i.disabled)
@@ -563,8 +569,23 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         } else {
           rows.sort((a, b) => sort === 'total_requests' ? b.total_requests - a.total_requests : sort === 'total_tokens' ? b.total_tokens - a.total_tokens : sort === 'last_used_at' ? (b.last_used_at || '').localeCompare(a.last_used_at || '') : (b.priority || 0) - (a.priority || 0))
         }
-        const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
-        return json({ identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse)
+        const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(keyOnly ? 50 : 200, Number(p.get('page_size')) || (keyOnly ? 10 : 50)))
+        const pagination = { total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts }
+        const items = rows.slice((page - 1) * size, page * size)
+        if (keyOnly) {
+          const credentials = items.map(item => {
+            const { id, type, disabled, subscription, last_used_at, stats_updated_at, stats_reset_at, credential_health } = item
+            const { total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens } = item.period_stats ?? item
+            const cached = demoIdentityById.get(id)?.quotaErrorStatus ? undefined : quota(id)
+            return {
+              id, type, disabled, subscription, last_used_at, stats_updated_at, stats_reset_at, credential_health,
+              period_stats: { total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens },
+              quota: cached?.quota, quota_refreshed_at: cached ? iso(clock()) : undefined,
+            }
+          })
+          return json({ ...pagination, timezone: DEMO_TIMEZONE, identities: credentials } satisfies KeyCredentialsResponse)
+        }
+        return json({ ...pagination, identities: items } satisfies UsageIdentitiesPageResponse)
       }
       const identityMatch = /^\/usage\/identities\/([^/]+)(?:\/(errors|models|stats\/reset|subscription-billing(?:\/(?:renew|undo))?))?$/.exec(path)
       if (identityMatch) {

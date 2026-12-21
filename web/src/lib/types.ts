@@ -644,6 +644,18 @@ export interface UsageIdentitiesPageResponse {
   type_counts?: UsageIdentityTypeCount[]
 }
 
+export interface KeyCredential extends Pick<UsageIdentity,
+  'id' | 'type' | 'disabled' | 'subscription' | 'last_used_at' | 'stats_updated_at' | 'stats_reset_at' | 'credential_health'> {
+  period_stats: UsageIdentityPeriodStats
+  quota?: UsageQuotaRow[]
+  quota_refreshed_at?: string
+}
+
+export interface KeyCredentialsResponse extends Omit<UsageIdentitiesPageResponse, 'identities'> {
+  timezone: string
+  identities: KeyCredential[]
+}
+
 export interface UsageQuotaWindow {
   duration?: number
   unit?: string

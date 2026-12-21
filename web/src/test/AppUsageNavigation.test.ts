@@ -27,6 +27,8 @@ describe('App usage-page route authorization', () => {
 
   it('keeps API key viewers isolated from administrator routes', () => {
     expect(getRoleTargetPath('api_key_viewer', '/credentials')).toBe('/key-overview');
+    expect(getRoleTargetPath('api_key_viewer', '/key-credentials')).toBe('/key-credentials');
+    expect(getRoleTargetPath('admin', '/key-credentials')).toBe('/');
     expect(shouldNormalizeRolePath('api_key_viewer', '/credentials')).toBe(true);
     expect(shouldNormalizeRolePath('api_key_viewer', '/key-overview')).toBe(false);
     expect(getRoleTargetPath('api_key_viewer', '/key-analysis')).toBe('/key-analysis');
