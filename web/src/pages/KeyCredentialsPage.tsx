@@ -1,19 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { InlineNotice } from '@/components/ui/InlineNotice'
-import { Modal } from '@/components/ui/Modal'
 import { CredentialsSection } from '@/components/usage/credentials/CredentialsSection'
 import { CredentialProviderFilterBar } from '@/components/usage/credentials/CredentialProviderFilterBar'
-import { CredentialQuotaUpdated, CredentialStatusLabel } from '@/components/usage/credentials/CredentialBadges'
-import { CredentialSummaryGrid } from '@/components/usage/credentials/CredentialDetailDrawer'
-import { CredentialRecentActivity } from '@/components/usage/credentials/CredentialRecentActivity'
-import { CredentialSubscriptionBadge } from '@/components/usage/credentials/CredentialSubscriptionBadge'
-import { CredentialQuotaPanel } from '@/components/usage/credentials/quota/CredentialQuotaPanel'
+import { CredentialDetailDrawer } from '@/components/usage/credentials/CredentialDetailDrawer'
 import { credentialProviderFilterTypes, type CredentialProviderFilterKey } from '@/components/usage/credentials/credentialProviderFilters'
 import type { CredentialListContentMode, CredentialViewMode } from '@/components/usage/credentials/credentialListPreferences'
-import { buildCredentialRows, CREDENTIALS_PAGE_SIZE, formatCredentialTimestamp, type CredentialRow } from '@/components/usage/credentials/credentialViewModels'
+import { buildCredentialRows, CREDENTIALS_PAGE_SIZE } from '@/components/usage/credentials/credentialViewModels'
 import { QUOTA_CACHE_REFRESH_INTERVAL_MS } from '@/components/usage/credentials/useQuotaCache'
-import styles from '@/components/usage/credentials/CredentialDetailDrawer.module.scss'
 import { KeyViewerShell, type KeyViewerPageProps } from '@/features/key-viewer/KeyViewerShell'
 import { ApiError, fetchKeyCredentials, isCostsBusy, type UsageIdentityPageSort } from '@/lib/api'
 import type { KeyCredential, KeyCredentialsResponse, UsageIdentity, UsageQuotaCheckResponse } from '@/lib/types'
@@ -22,15 +16,14 @@ import type { KeyCredential, KeyCredentialsResponse, UsageIdentity, UsageQuotaCh
 function viewerRows(items: KeyCredential[]) {
   const quotas = new Map<string, UsageQuotaCheckResponse>()
   const identities = items.map((item): UsageIdentity => {
-    const name = `${item.type} #${item.id}`
-    quotas.set(item.id, { id: item.id, quota: item.quota ?? [] })
+    quotas.set(item.id, { id: item.id, quota: item.quota ?? [], refreshed_at: item.quota_refreshed_at })
     return {
-      ...item, ...item.period_stats, name, displayName: name, identity: item.id,
+      ...item, ...item.period_stats, identity: item.id, priority: item.priority ?? 0,
       auth_type: 1, auth_type_name: 'Credential', provider: item.type, prefix: '', is_deleted: false,
       output_tokens: 0, reasoning_tokens: 0, last_aggregated_usage_event_id: '', created_at: '', updated_at: '',
     }
   })
-  return buildCredentialRows(identities, quotas).map((row, index) => ({ ...row, quotaRefreshedAt: items[index].quota_refreshed_at }))
+  return buildCredentialRows(identities, quotas)
 }
 
 export function KeyCredentialsPage(props: KeyViewerPageProps) {
@@ -111,36 +104,9 @@ export function KeyCredentialsPage(props: KeyViewerPageProps) {
         listContentMode={contentMode} onListContentModeChange={setContentMode}
         onOpenDetails={row => setSelectedId(row.identity.id)}
       />
-      <KeyCredentialDetails row={selected} timeZone={data?.timezone} onClose={() => setSelectedId(undefined)} />
+      <CredentialDetailDrawer keyViewer open={!!selected}
+        selection={selected ? { kind: 'credential', row: selected } : null}
+        timeZone={data?.timezone} onAuthRequired={onAuthRequired} onClose={() => setSelectedId(undefined)} />
     </KeyViewerShell>
-  )
-}
-
-function KeyCredentialDetails({ row, timeZone, onClose }: { row?: CredentialRow; timeZone?: string; onClose: () => void }) {
-  const { t } = useTranslation()
-  return (
-    <Modal open={!!row} variant="drawer" title={row?.displayName} width={760} bodyPadding="flush" onClose={onClose}>
-      {row && <div className={styles.overviewPanel}>
-        <section className={styles.overviewSection}>
-          <div className={styles.summaryToolbar}>
-            <h3>{t('usage_stats.credentials_detail_cumulative')}</h3>
-            <CredentialStatusLabel disabled={row.identity.disabled} />
-            {row.subscriptionBadge && <CredentialSubscriptionBadge model={row.subscriptionBadge} />}
-            {row.identity.stats_reset_at && <span>{t('usage_stats.credentials_stats_since', { time: formatCredentialTimestamp(row.identity.stats_reset_at) })}</span>}
-          </div>
-          <CredentialSummaryGrid selection={{ kind: 'credential', row }} />
-        </section>
-        <CredentialRecentActivity displayName={row.displayName} health={row.credentialHealth} windowCacheReadRate={row.windowCacheReadRate} />
-        <section className={styles.overviewSection}>
-          <div className={styles.summaryToolbar}>
-            <h3>{t('usage_stats.credentials_detail_quota')}</h3>
-            <CredentialQuotaUpdated timestamp={row.quotaRefreshedAt} />
-          </div>
-          <div className={styles.quotaRows}>
-            <CredentialQuotaPanel row={row} quotaUsageMode="current" variant="detail" timeZone={timeZone} />
-          </div>
-        </section>
-      </div>}
-    </Modal>
   )
 }

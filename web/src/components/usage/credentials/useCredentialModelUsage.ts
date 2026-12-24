@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ApiError, fetchUsageIdentityModels, isCostsBusy } from '@/lib/api'
+import { ApiError, fetchUsageIdentityModels, isCostsBusy, type CredentialDetailTarget } from '@/lib/api'
 import type { UsageIdentityModelsRange, UsageIdentityModelsResponse } from '@/lib/types'
 
 type ModelUsageResult = {
@@ -8,7 +8,7 @@ type ModelUsageResult = {
   error: 'costs_busy' | 'load_failed' | null
 }
 
-export function useCredentialModelUsage(identityId: string, range: UsageIdentityModelsRange, onAuthRequired?: () => void, enabled = true, beforeReplace?: () => void, rangeRevision = 0) {
+export function useCredentialModelUsage(identityId: CredentialDetailTarget, range: UsageIdentityModelsRange, onAuthRequired?: () => void, enabled = true, beforeReplace?: () => void, rangeRevision = 0) {
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<ModelUsageResult | null>(null)
   const onAuthRequiredRef = useRef(onAuthRequired)

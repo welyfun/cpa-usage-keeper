@@ -2,7 +2,7 @@
 
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '@/i18n'
 import type { UsageQuotaRow } from '@/lib/types'
 import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
@@ -46,6 +46,49 @@ describe('credential compact card data', () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     container.remove()
+    vi.useRealTimers()
+  })
+
+  it('keeps model cooldowns separate and removes expired rows while the details are open', async () => {
+    await i18n.changeLanguage('zh')
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-24T08:00:00+08:00'))
+    const identity = createSectionIdentity({ cooldowns: [
+      { scope: 'model', model_key: 'model-a', reason: 'transient_rate_limit', retry_at: '2026-12-24T08:00:02+08:00', http_status: 429, backoff_level: 0 },
+      { scope: 'model', model_key: 'model-b', reason: 'transient_error', retry_at: '2026-12-24T08:01:00+08:00' },
+    ] })
+    const rows = buildCredentialRows([identity])
+    await act(async () => root.render(<CredentialsSection {...createCredentialSectionProps({ rows, total: 1 })} />))
+    expect(container.querySelector('[data-credential-cooldown]')).toBeNull()
+    const badge = container.querySelector<HTMLButtonElement>('[data-model-cooldowns]')!
+    expect(badge.textContent).toContain('2 个模型冷却中')
+    await act(async () => badge.click())
+    const table = document.querySelector('[role="dialog"] table')!
+    expect(table.textContent).toContain('临时限流')
+    expect(table.textContent).toContain('HTTP 429 · 退避等级 0')
+    expect(table.textContent).toContain('2026-12-24 08:00:02 UTC+08:00')
+    await act(async () => vi.advanceTimersByTimeAsync(2000))
+    expect(badge.textContent).toContain('1 个模型冷却中')
+    expect(table.textContent).not.toContain('model-a')
+    expect(table.textContent).toContain('上游临时异常')
+    expect(table.textContent).toContain('00:00:58')
+    await act(async () => vi.advanceTimersByTimeAsync(58000))
+    expect(document.querySelector('[role="dialog"], [data-model-cooldowns]')).toBeNull()
+  })
+
+  it('shows the quota snapshot time and credential cooldown alongside admin controls in both views', async () => {
+    const identity = createSectionIdentity({ cooldown_until: new Date(Date.now() + 60_000).toISOString() })
+    const rows = buildCredentialRows([identity], new Map([[identity.identity, {
+      id: identity.identity, quota: [quota('five_hour', 18000)], refreshed_at: '2026-05-12T09:00:00+08:00',
+    }]]))
+    for (const viewMode of ['cards', 'list'] as const) {
+      await act(async () => root.render(<CredentialsSection {...createCredentialSectionProps({ rows, total: 1, viewMode })} />))
+      expect(container.textContent).toContain('Quota updated 2026-05-12 09:00:00 UTC+08:00')
+      expect(container.querySelector('[data-credential-status-toggle]')).not.toBeNull()
+      const cooldown = container.querySelector<HTMLButtonElement>('[data-credential-cooldown]')!
+      await act(async () => cooldown.click())
+      expect(document.body.textContent).toContain('Credential next retry')
+    }
   })
 
   it('never puts plugin error bodies in the message or hover title', async () => {

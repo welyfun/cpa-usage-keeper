@@ -634,13 +634,22 @@ export async function fetchUsageEvents(request: UsageRangeRequest | undefined, s
   return response.json()
 }
 
-export async function fetchErrorEvents(identityId: string, signal?: AbortSignal, cursor?: string, pageSize = 50): Promise<ErrorEventsResponse> {
+// 管理员的额度历史使用 auth_index，API Key 用户的三项详情都只使用本地认证文件 ID。
+export type CredentialDetailTarget = string | { keyCredentialId: string }
+
+function credentialDetailPath(target: CredentialDetailTarget, section: 'models' | 'errors' | 'quota-history') {
+  if (typeof target !== 'string') return apiPath(`/key-credentials/${encodeURIComponent(target.keyCredentialId)}/${section}`)
+  const id = encodeURIComponent(target)
+  return apiPath(section === 'quota-history' ? `/quota/history/${id}` : `/usage/identities/${id}/${section}`)
+}
+
+export async function fetchErrorEvents(identityId: CredentialDetailTarget, signal?: AbortSignal, cursor?: string, pageSize = 50): Promise<ErrorEventsResponse> {
   const params = new URLSearchParams()
   params.set('page_size', String(pageSize))
   const normalizedCursor = cursor?.trim()
   if (normalizedCursor) params.set('cursor', normalizedCursor)
   const query = params.toString()
-  const response = await apiFetch(`${apiPath(`/usage/identities/${encodeURIComponent(identityId)}/errors`)}?${query}`, { signal, cache: 'no-store' })
+  const response = await apiFetch(`${credentialDetailPath(identityId, 'errors')}?${query}`, { signal, cache: 'no-store' })
   if (!response.ok) {
     await parseApiError(response, `Failed to load CPA error events: ${response.status}`)
   }
@@ -737,9 +746,9 @@ export async function fetchUsageIdentity(id: string, signal?: AbortSignal): Prom
   return response.json()
 }
 
-export async function fetchUsageIdentityModels(id: string, range: UsageIdentityModelsRange, signal?: AbortSignal): Promise<UsageIdentityModelsResponse> {
+export async function fetchUsageIdentityModels(id: CredentialDetailTarget, range: UsageIdentityModelsRange, signal?: AbortSignal): Promise<UsageIdentityModelsResponse> {
   const params = new URLSearchParams({ range })
-  const response = await apiFetch(apiPath(`/usage/identities/${encodeURIComponent(id)}/models?${params}`), { signal })
+  const response = await apiFetch(`${credentialDetailPath(id, 'models')}?${params}`, { signal })
   if (!response.ok) {
     await parseApiError(response, `Failed to load identity model usage: ${response.status}`)
   }
@@ -874,14 +883,14 @@ export interface FetchCodexQuotaHistoryOptions {
 }
 
 export async function fetchCodexQuotaHistory(
-  authIndex: string,
+  target: CredentialDetailTarget,
   options: FetchCodexQuotaHistoryOptions = {},
   signal?: AbortSignal,
 ): Promise<CodexQuotaHistoryResponse> {
   const params = new URLSearchParams()
   if (options.windowRole) params.set('window_role', options.windowRole)
   const query = params.toString()
-  const response = await apiFetch(`${apiPath(`/quota/history/${encodeURIComponent(authIndex)}`)}${query ? `?${query}` : ''}`, { signal })
+  const response = await apiFetch(`${credentialDetailPath(target, 'quota-history')}${query ? `?${query}` : ''}`, { signal })
   if (!response.ok) {
     await parseApiError(response, `Failed to load quota history: ${response.status}`)
   }

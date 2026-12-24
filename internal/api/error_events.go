@@ -52,55 +52,55 @@ type errorEventPayload struct {
 	ModelRetryAfter *string `json:"model_retry_after,omitempty"`
 }
 
-// registerErrorEventRoutes 将 Errors 详情接口放在 admin protected group；API Key Viewer 无权读取凭证错误。
 func registerErrorEventRoutes(router gin.IRoutes, provider service.ErrorEventProvider) {
 	router.GET("/usage/identities/:id/errors", func(c *gin.Context) {
-		identityID, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
-		if err != nil || identityID <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid usage identity id"})
-			return
+		if id, ok := parseUsageIdentityID(c); ok {
+			writeErrorEvents(c, provider, id)
 		}
-		// 与 Request Log 一致，诊断文本只允许即时读取，不交给浏览器或中间缓存长期保存。
-		setNoStoreHeaders(c)
-		if provider == nil {
-			c.JSON(http.StatusOK, errorEventsResponse{Events: []errorEventPayload{}})
-			return
-		}
-
-		request := service.ErrorEventListRequest{IdentityID: identityID, PageSize: positiveQueryInt(c, "page_size", 50)}
-		if rawCursor := strings.TrimSpace(c.Query("cursor")); rawCursor != "" {
-			cursorTimestamp, cursorID, err := decodeUsageEventsCursor(rawCursor)
-			if err != nil {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid cursor"})
-				return
-			}
-			request.Cursor = &repository.ErrorEventCursor{Timestamp: cursorTimestamp, ID: cursorID}
-		}
-
-		result, err := provider.ListErrorEvents(c.Request.Context(), request)
-		if err != nil {
-			switch {
-			case errors.Is(err, service.ErrInvalidID):
-				c.JSON(http.StatusBadRequest, gin.H{"error": "invalid usage identity id"})
-			case errors.Is(err, gorm.ErrRecordNotFound):
-				c.JSON(http.StatusNotFound, gin.H{"error": "usage identity not found"})
-			default:
-				writeInternalError(c, "list CPA error events failed", err)
-			}
-			return
-		}
-
-		events := make([]errorEventPayload, 0, len(result.Events))
-		for _, event := range result.Events {
-			events = append(events, mapErrorEventPayload(event, result.APIKey))
-		}
-		nextCursor := ""
-		if result.HasMore && len(result.Events) > 0 {
-			last := result.Events[len(result.Events)-1]
-			nextCursor = encodeUsageEventsCursor(last.Timestamp, last.ID)
-		}
-		c.JSON(http.StatusOK, errorEventsResponse{Events: events, NextCursor: nextCursor, HasMore: result.HasMore})
 	})
+}
+
+func writeErrorEvents(c *gin.Context, provider service.ErrorEventProvider, identityID int64) {
+	// 与 Request Log 一致，诊断文本只允许即时读取，不交给浏览器或中间缓存长期保存。
+	setNoStoreHeaders(c)
+	if provider == nil {
+		c.JSON(http.StatusOK, errorEventsResponse{Events: []errorEventPayload{}})
+		return
+	}
+
+	request := service.ErrorEventListRequest{IdentityID: identityID, PageSize: positiveQueryInt(c, "page_size", 50)}
+	if rawCursor := strings.TrimSpace(c.Query("cursor")); rawCursor != "" {
+		cursorTimestamp, cursorID, err := decodeUsageEventsCursor(rawCursor)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid cursor"})
+			return
+		}
+		request.Cursor = &repository.ErrorEventCursor{Timestamp: cursorTimestamp, ID: cursorID}
+	}
+
+	result, err := provider.ListErrorEvents(c.Request.Context(), request)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidID):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid usage identity id"})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "usage identity not found"})
+		default:
+			writeInternalError(c, "list CPA error events failed", err)
+		}
+		return
+	}
+
+	events := make([]errorEventPayload, 0, len(result.Events))
+	for _, event := range result.Events {
+		events = append(events, mapErrorEventPayload(event, result.APIKey))
+	}
+	nextCursor := ""
+	if result.HasMore && len(result.Events) > 0 {
+		last := result.Events[len(result.Events)-1]
+		nextCursor = encodeUsageEventsCursor(last.Timestamp, last.ID)
+	}
+	c.JSON(http.StatusOK, errorEventsResponse{Events: events, NextCursor: nextCursor, HasMore: result.HasMore})
 }
 
 func mapErrorEventPayload(event entities.ErrorEvent, apiKey string) errorEventPayload {

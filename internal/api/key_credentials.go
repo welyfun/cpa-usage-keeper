@@ -6,35 +6,47 @@ import (
 	"time"
 
 	"cpa-usage-keeper/internal/entities"
+	"cpa-usage-keeper/internal/helper"
 	"cpa-usage-keeper/internal/quota"
 	"cpa-usage-keeper/internal/repository"
 	"cpa-usage-keeper/internal/service"
 	"github.com/gin-gonic/gin"
 )
 
-// 只发布展示需要的全局统计和标准化额度。名称由前端按类型和本地 ID 生成，
-// 不透传管理员身份、文件名、auth_index、计费设置或上游原始响应。
+// 仅发布页面所需的展示字段。详情使用本地 ID，auth_index 和文件路径留在服务端。
 type keyCredential struct {
-	ID               string                         `json:"id"`
-	Type             string                         `json:"type"`
-	Disabled         bool                           `json:"disabled"`
-	Subscription     *quota.SubscriptionInfo        `json:"subscription,omitempty"`
-	StatsResetAt     *time.Time                     `json:"stats_reset_at,omitempty"`
-	LastUsedAt       *time.Time                     `json:"last_used_at,omitempty"`
-	StatsUpdatedAt   *time.Time                     `json:"stats_updated_at,omitempty"`
-	PeriodStats      usageIdentityPeriodStats       `json:"period_stats"`
-	CredentialHealth *usageCredentialHealthResponse `json:"credential_health,omitempty"`
-	Quota            []quota.QuotaRow               `json:"quota,omitempty"`
-	QuotaRefreshedAt *time.Time                     `json:"quota_refreshed_at,omitempty"`
+	ID                   string                         `json:"id"`
+	Name                 string                         `json:"name"`
+	Alias                *string                        `json:"alias,omitempty"`
+	DisplayName          string                         `json:"displayName"`
+	FileName             *string                        `json:"file_name,omitempty"`
+	Type                 string                         `json:"type"`
+	Priority             *int                           `json:"priority,omitempty"`
+	ActiveUntil          *time.Time                     `json:"active_until,omitempty"`
+	Disabled             bool                           `json:"disabled"`
+	CooldownUntil        *time.Time                     `json:"cooldown_until,omitempty"`
+	Cooldowns            []entities.CredentialCooldown  `json:"cooldowns,omitempty"`
+	PluginQuotaSupported *bool                          `json:"plugin_quota_supported,omitempty"`
+	Subscription         *quota.SubscriptionInfo        `json:"subscription,omitempty"`
+	StatsResetAt         *time.Time                     `json:"stats_reset_at,omitempty"`
+	LastUsedAt           *time.Time                     `json:"last_used_at,omitempty"`
+	StatsUpdatedAt       *time.Time                     `json:"stats_updated_at,omitempty"`
+	PeriodStats          usageIdentityPeriodStats       `json:"period_stats"`
+	CredentialHealth     *usageCredentialHealthResponse `json:"credential_health,omitempty"`
+	Quota                []quota.QuotaRow               `json:"quota,omitempty"`
+	QuotaRefreshedAt     *time.Time                     `json:"quota_refreshed_at,omitempty"`
 }
 
-func registerKeyCredentialsRoute(router gin.IRoutes, identities service.UsageIdentityProvider, quotas QuotaProvider) {
-	router.GET("/key-credentials", func(c *gin.Context) {
+func registerKeyCredentialsRoutes(router gin.IRouter, identities service.UsageIdentityProvider, quotas QuotaProvider, errorEvents service.ErrorEventProvider) {
+	router.Use(func(c *gin.Context) {
 		setNoStoreHeaders(c)
 		if _, _, ok := activeAPIKeyViewerContext(c); !ok {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "authentication required"})
 			return
 		}
+		c.Next()
+	})
+	router.GET("", func(c *gin.Context) {
 		request, ok := parseUsageIdentitiesPageRequest(c)
 		if !ok {
 			return
@@ -45,7 +57,7 @@ func registerKeyCredentialsRoute(router gin.IRoutes, identities service.UsageIde
 		}
 		// 按订阅到期时间排序会顺延自动续订记录，不能进入只读路径。
 		switch request.Sort {
-		case "", repository.UsageIdentityPageSortTotalRequests, repository.UsageIdentityPageSortTotalTokens, repository.UsageIdentityPageSortLastUsedAt:
+		case "", repository.UsageIdentityPageSortPriority, repository.UsageIdentityPageSortTotalRequests, repository.UsageIdentityPageSortTotalTokens, repository.UsageIdentityPageSortLastUsedAt:
 		default:
 			c.JSON(http.StatusBadRequest, gin.H{"error": "unsupported credential sort"})
 			return
@@ -69,17 +81,29 @@ func registerKeyCredentialsRoute(router gin.IRoutes, identities service.UsageIde
 			if item.AuthType != authType || item.IsDeleted {
 				continue
 			}
+			// CPA 缺少账号和文件名时可能用 auth_index 填充 Name。
+			if item.Name == item.Identity {
+				item.Name = ""
+			}
 			row := keyCredential{
 				ID: strconv.FormatInt(item.ID, 10), Type: item.Type,
-				Disabled:     item.Disabled != nil && *item.Disabled,
-				Subscription: quota.ResolveIdentitySubscription(item),
-				PeriodStats:  identityPeriodStats(item), StatsResetAt: item.StatsResetAt,
+				Name: item.Name, Alias: item.Alias, DisplayName: helper.UsageIdentityDisplayName(item), FileName: item.FileName,
+				Priority: item.Priority, ActiveUntil: item.ActiveUntil,
+				Disabled:             item.Disabled != nil && *item.Disabled,
+				CooldownUntil:        item.CooldownUntil,
+				Cooldowns:            item.Cooldowns,
+				PluginQuotaSupported: quota.PluginQuotaSupported(item),
+				Subscription:         quota.ResolveIdentitySubscription(item),
+				PeriodStats:          identityPeriodStats(item), StatsResetAt: item.StatsResetAt,
 				LastUsedAt: item.LastUsedAt, StatsUpdatedAt: item.StatsUpdatedAt,
+			}
+			if row.DisplayName == item.Identity {
+				row.DisplayName = item.Type
 			}
 			if i < len(result.CredentialHealth) {
 				row.CredentialHealth = mapUsageCredentialHealthResponse(&result.CredentialHealth[i])
 			}
-			if supported := quota.PluginQuotaSupported(item); item.Identity != "" && (supported == nil || *supported) {
+			if supported := row.PluginQuotaSupported; item.Identity != "" && (supported == nil || *supported) {
 				positions[item.Identity] = len(rows)
 				indexes = append(indexes, item.Identity)
 			}
@@ -113,4 +137,29 @@ func registerKeyCredentialsRoute(router gin.IRoutes, identities service.UsageIde
 			"total_pages": totalPages(result.Total, request.PageSize),
 		})
 	})
+
+	// 详情与列表范围一致，允许已禁用的认证文件，排除已删除记录和 AI Provider。
+	detail := func(write func(*gin.Context, entities.UsageIdentity)) gin.HandlerFunc {
+		return func(c *gin.Context) {
+			result, ok := readUsageIdentityDetail(c, identities)
+			if !ok {
+				return
+			}
+			item := result.Identity
+			if item.AuthType != entities.UsageIdentityAuthTypeCredential || item.IsDeleted {
+				c.JSON(http.StatusNotFound, gin.H{"error": "usage identity not found"})
+				return
+			}
+			write(c, item)
+		}
+	}
+	router.GET("/:id/models", detail(func(c *gin.Context, item entities.UsageIdentity) {
+		writeUsageIdentityModels(c, identities, item.ID)
+	}))
+	router.GET("/:id/quota-history", detail(func(c *gin.Context, item entities.UsageIdentity) {
+		writeQuotaHistory(c, quotas, item.Identity)
+	}))
+	router.GET("/:id/errors", detail(func(c *gin.Context, item entities.UsageIdentity) {
+		writeErrorEvents(c, errorEvents, item.ID)
+	}))
 }

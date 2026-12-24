@@ -22,11 +22,11 @@ const Editor = createContext<{
   undoId?: number
   toggle: (target: Target) => void
   undo: () => void
-} | null>(null)
+} | { provider: string } | null>(null)
 
 // 以账号和窗口为界共用一个菜单、一步撤销。仅更新套餐，不替换图表和明细使用的历史对象。
 export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequired, children }: {
-  authIndex: string
+  authIndex?: string
   history: CodexQuotaHistoryResponse
   disabled: boolean
   onAuthRequired?: () => void
@@ -53,7 +53,7 @@ export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequi
   const save = useCallback(async (target: Target, next: string | null, undo = false) => {
     const { cycle, trigger } = target
     const id = cycle.id
-    if (disabled || edits[id]?.saving) return
+    if (!authIndex || disabled || edits[id]?.saving) return
     setActive(null)
     trigger.focus({ preventScroll: true })
     const before = edits[id]?.value ?? cycle.subscription_plan
@@ -95,6 +95,7 @@ export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequi
     setActive(previous => previous?.cycle.id === target.cycle.id ? null : target)
   }, [])
   if (!options?.length) return children
+  if (!authIndex) return <Editor.Provider value={{ provider }}>{children}</Editor.Provider>
   return (
     <Editor.Provider value={{ provider, menuId, openId: active?.cycle.id, disabled, edits, undoId: lastEdit?.cycle.id, toggle, undo }}>
       {children}
@@ -110,6 +111,10 @@ export function QuotaCyclePlanEditor({ authIndex, history, disabled, onAuthRequi
 export function QuotaCyclePlanButton({ cycle }: { cycle: CodexQuotaHistoryCycle }) {
   const editor = useContext(Editor)
   if (!editor) return null
+  if (!('toggle' in editor)) {
+    const { plan, mixed, overridden } = cycle.subscription_plan
+    return <PlanBadge provider={editor.provider} plan={plan} mixed={mixed && !overridden} />
+  }
   // 切换菜单只重绘相关行，避免反复生成 90 天的所有按钮信息。
   return <PlanControl cycle={cycle} provider={editor.provider} menuId={editor.menuId}
     edit={editor.edits[cycle.id]} open={editor.openId === cycle.id} locked={editor.disabled}

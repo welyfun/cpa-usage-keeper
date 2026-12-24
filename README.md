@@ -101,7 +101,7 @@ Keep usage history for [CLIProxyAPI (CPA)](https://github.com/router-for-me/CLIP
 - **Understand costs**: analyze usage, caching, and estimated costs by model, API Key, and provider.
 - **Investigate requests**: inspect and export request details, and explore success rates, time to first token (TTFT), and total latency.
 - **Track quotas**: monitor credential health and remaining quotas, refresh quotas, edit priorities, and explore Codex quota history.
-- **Read-only access** lets CPA API Key users view their own usage and see global statistics, health and cached quotas for all credentials. Credentials appear by type and number.
+- **Read-only access** lets CPA API Key users view their own usage and see names, accounts or email addresses, filenames, expiration times, priorities, global statistics, health and cached quotas for all credentials. Select a credential to see model usage, quota history and error events.
 
 CPA plugin embedding in CPAMC is also available. Deploy with Docker Compose, Homebrew, or binaries; login protection is enabled by default.
 

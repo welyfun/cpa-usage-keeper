@@ -579,6 +579,16 @@ export interface UsageSubscriptionBillingRenewResponse {
   undo: UsageSubscriptionBillingSnapshot
 }
 
+export interface CredentialCooldown {
+  scope: 'credential' | 'model'
+  model_key?: string
+  reason: string
+  retry_at: string
+  remaining_seconds?: number
+  http_status?: number
+  backoff_level?: number
+}
+
 export interface UsageIdentity {
   id: string
   name: string
@@ -594,6 +604,8 @@ export interface UsageIdentity {
   file_path?: string
   priority?: number
   disabled: boolean
+  cooldown_until?: string
+  cooldowns?: CredentialCooldown[]
   note?: string
   plugin_quota_supported?: boolean
   siwc_bind_supported?: boolean | null
@@ -645,7 +657,8 @@ export interface UsageIdentitiesPageResponse {
 }
 
 export interface KeyCredential extends Pick<UsageIdentity,
-  'id' | 'type' | 'disabled' | 'subscription' | 'last_used_at' | 'stats_updated_at' | 'stats_reset_at' | 'credential_health'> {
+  'id' | 'name' | 'alias' | 'displayName' | 'file_name' | 'type' | 'priority' | 'active_until' | 'disabled' |
+  'cooldown_until' | 'cooldowns' | 'plugin_quota_supported' | 'subscription' | 'last_used_at' | 'stats_updated_at' | 'stats_reset_at' | 'credential_health'> {
   period_stats: UsageIdentityPeriodStats
   quota?: UsageQuotaRow[]
   quota_refreshed_at?: string
@@ -690,6 +703,7 @@ export interface UsageQuotaRow {
 export interface UsageQuotaCheckResponse {
   id: string
   quota: UsageQuotaRow[]
+  refreshed_at?: string
   subscription?: UsageSubscriptionInfo
   rateLimitResetCreditsAvailableCount?: number | null
   claudeResetGrants?: ClaudeResetGrantStatus

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"cpa-usage-keeper/internal/cpa/dto/credentials"
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/repository"
 	repodto "cpa-usage-keeper/internal/repository/dto"
@@ -60,6 +61,7 @@ type UsageIdentityProvider interface {
 
 type UsageIdentityServiceOptions struct {
 	OnDisplayNameChanged func(entities.UsageIdentity)
+	CredentialCooldowns  func(context.Context) map[string][]credentials.Cooldown
 	Now                  func() time.Time
 }
 
@@ -82,6 +84,7 @@ type usageIdentityService struct {
 	recentUsage          *repository.UsageRecentEventCache
 	now                  func() time.Time
 	onDisplayNameChanged func(entities.UsageIdentity)
+	credentialCooldowns  func(context.Context) map[string][]credentials.Cooldown
 }
 
 func NewUsageIdentityService(db *gorm.DB) UsageIdentityProvider {
@@ -97,7 +100,11 @@ func NewUsageIdentityServiceWithOptions(db *gorm.DB, recentUsage *repository.Usa
 	if now == nil {
 		now = time.Now
 	}
-	return &usageIdentityService{db: db, recentUsage: recentUsage, now: now, onDisplayNameChanged: options.OnDisplayNameChanged}
+	return &usageIdentityService{
+		db: db, recentUsage: recentUsage, now: now,
+		onDisplayNameChanged: options.OnDisplayNameChanged,
+		credentialCooldowns:  options.CredentialCooldowns,
+	}
 }
 
 func (s *usageIdentityService) ListUsageIdentities(ctx context.Context) ([]entities.UsageIdentity, error) {
@@ -141,7 +148,44 @@ func (s *usageIdentityService) ListActiveUsageIdentitiesPage(ctx context.Context
 	if err != nil {
 		return ListUsageIdentitiesResponse{}, err
 	}
+	if s.credentialCooldowns != nil && len(items) > 0 && (request.AuthType == nil || *request.AuthType == entities.UsageIdentityAuthTypeCredential) {
+		cooldowns := s.credentialCooldowns(ctx)
+		now := s.now()
+		for i := range items {
+			item := &items[i]
+			if item.AuthType != entities.UsageIdentityAuthTypeCredential || (item.Disabled != nil && *item.Disabled) {
+				continue
+			}
+			applyCredentialCooldowns(item, cooldowns[item.Identity], now)
+		}
+	}
 	return ListUsageIdentitiesResponse{Items: items, Total: total, TypeCounts: typeCounts, CredentialHealth: s.credentialHealthSnapshots(items)}, nil
+}
+
+func applyCredentialCooldowns(item *entities.UsageIdentity, entries []credentials.Cooldown, now time.Time) {
+	for _, entry := range entries {
+		remaining := entry.RetryAt.Sub(now)
+		if remaining <= 0 {
+			continue
+		}
+		// 只公开 CPA 的分类码。未识别的值可能含诊断原文，不能直接返回页面。
+		switch entry.Reason {
+		case "credential_quota", "quota", "cloudflare_challenge", "invalid_grant", "unauthorized",
+			"payment_required", "not_found", "model_not_supported", "transient_error", "transient_rate_limit":
+		default:
+			entry.Reason = "unknown"
+		}
+		retryAt := entry.RetryAt.Local()
+		if entry.Scope == "credential" {
+			item.CooldownUntil = &retryAt
+		}
+		item.Cooldowns = append(item.Cooldowns, entities.CredentialCooldown{
+			Scope: entry.Scope, ModelKey: entry.ModelKey, Reason: entry.Reason, RetryAt: retryAt,
+			RemainingSeconds: int64((remaining-1)/time.Second) + 1,
+			HTTPStatus:       entry.HTTPStatus,
+			BackoffLevel:     entry.BackoffLevel,
+		})
+	}
 }
 
 func (s *usageIdentityService) UpdateUsageIdentityAlias(ctx context.Context, id int64, alias string) (entities.UsageIdentity, error) {

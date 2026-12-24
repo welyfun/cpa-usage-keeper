@@ -17,9 +17,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
 
 let latest: ReturnType<typeof useQuotaRefreshTasks> | null = null
 let quotaCache: Record<string, UsageQuotaCheckResponse> = {}
-function Harness({ enabled = true, onAuthRequired }: { enabled?: boolean; onAuthRequired?: () => void }) {
+function Harness({ enabled = true, onAuthRequired, onRefreshSettled }: { enabled?: boolean; onAuthRequired?: () => void; onRefreshSettled?: () => void }) {
   const cache = useQuotaCache({ enabled, authIndexes: ['auth-1'], onAuthRequired })
-  const result = useQuotaRefreshTasks({ enabled, currentAuthIndexes: ['auth-1'], quotaStateByAuthIndex: cache.quotaStateByAuthIndex, applyRefreshUpdates: cache.applyRefreshUpdates, onAuthRequired })
+  const result = useQuotaRefreshTasks({ enabled, currentAuthIndexes: ['auth-1'], quotaStateByAuthIndex: cache.quotaStateByAuthIndex, applyRefreshUpdates: cache.applyRefreshUpdates, onAuthRequired, onRefreshSettled })
   useEffect(() => {
     latest = { ...result, resetQuotaRefreshTasks: () => { cache.resetQuotaCache(); result.resetQuotaRefreshTasks() } }
     quotaCache = cache.quotaResponseByAuthIndex
@@ -53,12 +53,13 @@ describe('quota refresh task ownership', () => {
   })
 
   it('ignores an accepted POST returned after reset and lets a new manual refresh work', async () => {
+    const onRefreshSettled = vi.fn()
     let resolveOld!: (value: UsageQuotaRefreshResponse) => void
     vi.mocked(refreshUsageQuotas)
       .mockImplementationOnce(() => new Promise((resolve) => { resolveOld = resolve }))
       .mockResolvedValueOnce(submission)
-    vi.mocked(fetchUsageQuotaRefreshTask).mockResolvedValue({ authIndex: 'auth-1', status: 'completed', quota: { id: 'new', quota: [] } })
-    await act(async () => root.render(<Harness />))
+    vi.mocked(fetchUsageQuotaRefreshTask).mockResolvedValue({ authIndex: 'auth-1', status: 'completed', quota: { id: 'new', quota: [] }, refreshed_at: '2026-05-12T10:00:00Z' })
+    await act(async () => root.render(<Harness onRefreshSettled={onRefreshSettled} />))
     let oldSubmit!: Promise<void>
     await act(async () => { oldSubmit = latest!.refreshQuotaForCurrentCredentialPage() })
     expect(latest!.quotaRefreshing).toBe(true)
@@ -72,6 +73,8 @@ describe('quota refresh task ownership', () => {
     expect(refreshUsageQuotas).toHaveBeenCalledTimes(2)
     expect(latest!.quotaStateByAuthIndex['auth-1']?.refreshStatus).toBe('completed')
     expect(quotaCache['auth-1']?.id).toBe('new')
+    expect(quotaCache['auth-1']?.refreshed_at).toBe('2026-05-12T10:00:00Z')
+    expect(onRefreshSettled).toHaveBeenCalledOnce()
   })
 
   it('settles a disappeared 404 task without leaving queued status or reporting completion', async () => {

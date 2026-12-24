@@ -63,6 +63,8 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 		{"viewer realtime", http.MethodGet, "/key-overview/realtime", viewer},
 		{"viewer analysis", http.MethodGet, "/key-analysis", viewer},
 		{"viewer credentials", http.MethodGet, "/key-credentials", viewer},
+		{"viewer credential models", http.MethodGet, "/key-credentials/1/models", viewer},
+		{"viewer credential quota history", http.MethodGet, "/key-credentials/1/quota-history", viewer},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := serveCostReadGateRequest(router, test.method, basePath+"/api/v1"+test.path, test.cookie)
@@ -94,6 +96,7 @@ func TestCostReadRoutesRespectAuthAndExactFeeScope(t *testing.T) {
 		{"quota settings", http.MethodGet, "/quota/auto-refresh/settings", admin},
 		{"viewer activity", http.MethodGet, "/key-activity", viewer},
 		{"viewer latency", http.MethodGet, "/key-analysis/latency", viewer},
+		{"viewer credential errors", http.MethodGet, "/key-credentials/1/errors", viewer},
 	} {
 		t.Run("non-fee "+test.name, func(t *testing.T) {
 			response := serveCostReadGateRequest(router, test.method, basePath+"/api/v1"+test.path, test.cookie)

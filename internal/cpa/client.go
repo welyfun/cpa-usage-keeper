@@ -28,6 +28,7 @@ type Client struct {
 	httpClient        *http.Client
 	streamHTTPClient  *http.Client
 	streamIdleTimeout time.Duration
+	cooldowns         credentialCooldownCache
 }
 
 type RequestLogResult struct {
@@ -467,6 +468,7 @@ func (c *Client) FetchModels(ctx context.Context) (*response.ModelsResult, error
 }
 
 func (c *Client) FetchCredentials(ctx context.Context) (*response.CredentialsResult, error) {
+	started := time.Now()
 	result := &response.CredentialsResult{}
 	statusCode, body, err := c.doManagementJSONRequest(ctx, cpaManagementCredentialsEndpoint, &result.Payload, "credentials")
 	result.StatusCode = statusCode
@@ -474,6 +476,7 @@ func (c *Client) FetchCredentials(ctx context.Context) (*response.CredentialsRes
 	if err != nil {
 		return result, err
 	}
+	c.cooldowns.update(result.Payload.Files, started)
 	return result, nil
 }
 
@@ -505,6 +508,13 @@ func (c *Client) ResetQuota(ctx context.Context, authIndex string) error {
 	_, _, err := c.doManagementJSONPostRequest(ctx, cpaManagementResetQuotaEndpoint, struct {
 		AuthIndex string `json:"auth_index"`
 	}{AuthIndex: authIndex}, nil, "quota recovery")
+	if err == nil {
+		// 已确认恢复的凭证立即移除冷却，忽略恢复前发出的旧列表响应。
+		c.cooldowns.mu.Lock()
+		delete(c.cooldowns.byIndex, strings.TrimSpace(authIndex))
+		c.cooldowns.checkedAt = time.Now()
+		c.cooldowns.mu.Unlock()
+	}
 	return err
 }
 

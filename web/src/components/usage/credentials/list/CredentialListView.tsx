@@ -41,9 +41,9 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
         const rowRefreshing = isRowRefreshing(row)
         const { isClaude, resetCredits, canResetQuota } = credentialResetCapabilities(row)
         const rowKey = row.identity.id || row.identity.identity
-        const siwcState = credentialSIWCState(row.identity)
+        const siwcState = !readOnly && credentialSIWCState(row.identity)
         const brandType = credentialBrandOverride(row.identity.type)?.iconType ?? row.identity.type
-        const subscriptionBilling = row.identity.subscription_billing
+        const subscriptionBilling = !readOnly && row.identity.subscription_billing
         return (
           <CredentialRowShell
             key={rowKey}
@@ -84,10 +84,8 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
               </button>
             ) : <span>{row.displayName}</span>}
             subtitle={badges(row, onSavePriority)}
-            status={readOnly ? <>
-              <CredentialStatusLabel disabled={row.identity.disabled} />
-              <CredentialQuotaUpdated timestamp={row.quotaRefreshedAt} />
-            </> : (siwcState || subscriptionBilling) && <>
+            status={(readOnly || row.quotaRefreshedAt || siwcState || subscriptionBilling) && <>
+              {readOnly && <CredentialStatusLabel disabled={row.identity.disabled} />}
               {siwcState && <CredentialSIWCStatus state={siwcState} className={listStyles.credentialListSIWCStatus} />}
               {subscriptionBilling && (
                 <CredentialSubscriptionTimer
@@ -99,6 +97,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
                   onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(row, renewal) : undefined}
                 />
               )}
+              <CredentialQuotaUpdated timestamp={row.quotaRefreshedAt} />
             </>}
             identityId={rowKey}
             metricsTitle={row.identity.stats_reset_at ? t('usage_stats.credentials_stats_since', { time: formatCredentialTimestamp(row.identity.stats_reset_at) ?? row.identity.stats_reset_at }) : undefined}

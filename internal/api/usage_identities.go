@@ -63,6 +63,8 @@ type usageIdentityResponse struct {
 	FilePath                   *string                        `json:"file_path,omitempty"`
 	Priority                   *int                           `json:"priority,omitempty"`
 	Disabled                   bool                           `json:"disabled"`
+	CooldownUntil              *time.Time                     `json:"cooldown_until,omitempty"`
+	Cooldowns                  []entities.CredentialCooldown  `json:"cooldowns,omitempty"`
 	Note                       *string                        `json:"note,omitempty"`
 	SIWCBindSupported          *bool                          `json:"siwc_bind_supported"`
 	SIWCBound                  *bool                          `json:"siwc_bound"`
@@ -130,28 +132,44 @@ type usageCredentialHealthBucket struct {
 	Rate      float64   `json:"rate"`
 }
 
+func parseUsageIdentityID(c *gin.Context) (int64, bool) {
+	id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
+	if err != nil || id <= 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid usage identity id"})
+		return 0, false
+	}
+	return id, true
+}
+
+func readUsageIdentityDetail(c *gin.Context, provider service.UsageIdentityProvider) (service.UsageIdentityDetail, bool) {
+	reader, ok := provider.(service.UsageIdentityReader)
+	if !ok {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "usage identity detail is not configured"})
+		return service.UsageIdentityDetail{}, false
+	}
+	id, ok := parseUsageIdentityID(c)
+	if !ok {
+		return service.UsageIdentityDetail{}, false
+	}
+	detail, err := reader.GetUsageIdentity(c.Request.Context(), id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "usage identity not found"})
+		} else {
+			writeInternalError(c, "get usage identity failed", err)
+		}
+		return service.UsageIdentityDetail{}, false
+	}
+	return detail, true
+}
+
 func registerUsageIdentityRoutes(router gin.IRoutes, usageIdentityProvider service.UsageIdentityProvider) {
 	registerUsageIdentityModelsRoute(router, usageIdentityProvider)
 	registerUsageIdentitySubscriptionBillingRoutes(router, usageIdentityProvider)
 	clock := subscriptionBillingClock(usageIdentityProvider)
 	router.GET("/usage/identities/:id", func(c *gin.Context) {
-		reader, ok := usageIdentityProvider.(service.UsageIdentityReader)
+		detail, ok := readUsageIdentityDetail(c, usageIdentityProvider)
 		if !ok {
-			c.JSON(http.StatusNotImplemented, gin.H{"error": "usage identity detail is not configured"})
-			return
-		}
-		id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
-		if err != nil || id <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid usage identity id"})
-			return
-		}
-		detail, err := reader.GetUsageIdentity(c.Request.Context(), id)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				c.JSON(http.StatusNotFound, gin.H{"error": "usage identity not found"})
-				return
-			}
-			writeInternalError(c, "get usage identity failed", err)
 			return
 		}
 		c.JSON(http.StatusOK, mapUsageIdentityResponseWithHealth(detail.Identity, &detail.CredentialHealth, clock()))
@@ -367,6 +385,8 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 		FilePath:                   filePath,
 		Priority:                   item.Priority,
 		Disabled:                   disabled,
+		CooldownUntil:              item.CooldownUntil,
+		Cooldowns:                  item.Cooldowns,
 		Note:                       item.Note,
 		SIWCBindSupported:          item.SIWCBindSupported,
 		SIWCBound:                  item.SIWCBound,

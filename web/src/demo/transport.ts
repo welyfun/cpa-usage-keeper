@@ -480,7 +480,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     const url = new URL(input instanceof Request ? input.url : String(input), typeof location === 'undefined' ? 'http://demo.local/' : location.href)
     const prefix = '/api/v1', at = url.pathname.indexOf(prefix + '/')
     if (at < 0) return error('Unsupported demo endpoint', 501)
-    const path = url.pathname.slice(at + prefix.length), method = (init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase(), p = url.searchParams
+    let path = url.pathname.slice(at + prefix.length)
+    const method = (init.method || (input instanceof Request ? input.method : 'GET')).toUpperCase(), p = url.searchParams
     let body: Record<string, unknown> = {}
     if (typeof init.body === 'string') { try { body = JSON.parse(init.body) as Record<string, unknown> } catch { return error('Invalid JSON', 400) } }
     if (path === '/startup/status' && method === 'GET') return json({ phase: 'ready', message: '', progress: null } satisfies StartupStatus)
@@ -526,6 +527,12 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     if (path === '/ranking/status' && method === 'GET') return json(demoRankingStatus())
     const viewerScope = keyOnly ? (viewerKeyId ?? 'key-1') : false
     try {
+      const detail = keyOnly && method === 'GET' && /^\/key-credentials\/([^/]+)\/(models|errors|quota-history)$/.exec(path)
+      if (detail) {
+        const [, id, section] = detail
+        if (activeIdentity(decodeURIComponent(id))?.definition.authType !== 1) return error('Identity not found', 404)
+        path = section === 'quota-history' ? `/quota/history/${id}` : `/usage/identities/${id}/${section}`
+      }
       if (method === 'GET' && (path === '/usage/overview' || path === '/key-overview')) return json(data.overview(p, viewerScope))
       if (method === 'GET' && (path === '/usage/overview/comparisons' || path === '/key-overview/comparisons')) return json(data.comparisons(p, viewerScope))
       if (method === 'GET' && (path === '/usage/overview/realtime' || path === '/key-overview/realtime')) return json(data.realtime(p, viewerScope))
@@ -554,7 +561,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
       if (method === 'GET' && (path === '/usage/identities/page' || path === '/key-credentials')) {
         if (keyOnly) {
           if (p.get('auth_type') && p.get('auth_type') !== '1') return error('Only credentials are supported', 400)
-          if (!['', 'total_requests', 'total_tokens', 'last_used_at'].includes(p.get('sort') ?? '')) return error('Unsupported credential sort', 400)
+          if (!['', 'priority', 'total_requests', 'total_tokens', 'last_used_at'].includes(p.get('sort') ?? '')) return error('Unsupported credential sort', 400)
           p.set('auth_type', '1')
           if (!p.get('sort')) p.set('sort', 'total_requests')
         }
@@ -574,11 +581,12 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const items = rows.slice((page - 1) * size, page * size)
         if (keyOnly) {
           const credentials = items.map(item => {
-            const { id, type, disabled, subscription, last_used_at, stats_updated_at, stats_reset_at, credential_health } = item
+            const { id, name, alias, displayName, file_name, type, priority, active_until, disabled, subscription, last_used_at, stats_updated_at, stats_reset_at, credential_health } = item
             const { total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens } = item.period_stats ?? item
             const cached = demoIdentityById.get(id)?.quotaErrorStatus ? undefined : quota(id)
             return {
-              id, type, disabled, subscription, last_used_at, stats_updated_at, stats_reset_at, credential_health,
+              id, name, alias, displayName, file_name, type, priority, active_until, disabled,
+              subscription, last_used_at, stats_updated_at, stats_reset_at, credential_health,
               period_stats: { total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens },
               quota: cached?.quota, quota_refreshed_at: cached ? iso(clock()) : undefined,
             }

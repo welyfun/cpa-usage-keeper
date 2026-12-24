@@ -188,7 +188,7 @@ func NewRouter(
 	registerKeyOverviewRoute(keyViewerProtected, usageProvider)
 	registerKeyActivityRoute(keyViewerProtected, usageProvider)
 	registerKeyUsageAnalysisRoute(keyViewerProtected, usageProvider)
-	registerKeyCredentialsRoute(keyViewerProtected, usageIdentityProvider, quotaProvider)
+	registerKeyCredentialsRoutes(keyViewerProtected.Group("/key-credentials"), usageIdentityProvider, quotaProvider, errorEventProvider)
 
 	registerStaticRoutes(router, appGroup, staticFS, authConfig.FrameAncestorOrigins, basePath, nil)
 

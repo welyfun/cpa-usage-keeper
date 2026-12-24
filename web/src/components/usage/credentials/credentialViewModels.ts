@@ -212,6 +212,7 @@ export function buildCredentialRows(
       windowCacheReadRate: windowCacheReadRate(identity.credential_health),
       tokensEstimated: identity.type?.trim().toLowerCase() === 'doubaowork',
       quota,
+      quotaRefreshedAt: quotaResponse?.refreshed_at,
       quotaResetCreditsAvailableCount: quotaResponse?.rateLimitResetCreditsAvailableCount,
       claudeResetGrants: quotaResponse?.claudeResetGrants,
       quotaLoading: state?.quotaLoading ?? false,

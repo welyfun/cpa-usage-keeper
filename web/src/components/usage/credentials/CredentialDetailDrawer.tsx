@@ -14,6 +14,8 @@ import type { ErrorEvent, UsageEvent, UsageEventRequestLogResponse, UsageIdentit
 import { CredentialQuotaPanel } from './quota/CredentialQuotaPanel'
 import { resolveCredentialQuotaHistoryProvider, supportsCredentialQuotaHistory } from './quota/credentialQuotaCapabilities'
 import { CredentialErrorEventsList } from './CredentialErrorEventsList'
+import { CredentialQuotaUpdated } from './CredentialBadges'
+import { CredentialCooldowns } from './CredentialCooldowns'
 import { CredentialModelUsage } from './CredentialModelUsage'
 import { CredentialRecentActivity } from './CredentialRecentActivity'
 import { CredentialSubscriptionSection } from './CredentialSubscriptionSection'
@@ -39,6 +41,7 @@ type CredentialDetailTab = 'overview' | 'quota-history' | 'requests' | 'errors'
 
 interface CredentialDetailDrawerProps {
   open: boolean
+  keyViewer?: boolean
   selection: CredentialDetailSelection | null
   timeZone?: string
   fallbackFocusRef?: RefObject<HTMLElement | null>
@@ -109,6 +112,7 @@ function resolveCredentialDetailAccountName(selection: CredentialDetailSelection
 
 export function CredentialDetailDrawer({
   open,
+  keyViewer = false,
   selection,
   timeZone,
   fallbackFocusRef,
@@ -175,9 +179,10 @@ export function CredentialDetailDrawer({
   const row = selection?.row ?? null
   const identity = row?.identity ?? null
   const selectionKey = selection ? `${selection.kind}:${identity?.id || identity?.identity || ''}` : ''
-  const sourceFilter = identity?.identity?.trim() ?? ''
+  const sourceFilter = keyViewer ? '' : identity?.identity?.trim() ?? ''
   const authTypeFilter = identity?.auth_type
   const identityId = String(identity?.id ?? '').trim()
+  const identityTarget = useMemo(() => keyViewer ? { keyCredentialId: identityId } : identityId, [keyViewer, identityId])
   const confirmStatsReset = async () => {
     if (!resetTarget || !onResetStats || statsResetInFlight.current) return
     statsResetInFlight.current = true
@@ -195,9 +200,13 @@ export function CredentialDetailDrawer({
   }
   const quotaHistoryProvider = selection?.kind === 'credential' ? resolveCredentialQuotaHistoryProvider(identity) : undefined
   const hasQuotaHistory = supportsCredentialQuotaHistory(selection)
-  const availableTabs = useMemo<CredentialDetailTab[]>(() => hasQuotaHistory
-    ? ['overview', 'quota-history', 'requests', 'errors']
-    : ['overview', 'requests', 'errors'], [hasQuotaHistory])
+  const availableTabs = useMemo<CredentialDetailTab[]>(() => {
+    const tabs: CredentialDetailTab[] = ['overview']
+    if (hasQuotaHistory) tabs.push('quota-history')
+    if (!keyViewer) tabs.push('requests')
+    tabs.push('errors')
+    return tabs
+  }, [hasQuotaHistory, keyViewer])
 
   const resetRequestEvents = useCallback(() => {
     firstPageControllerRef.current?.abort()
@@ -312,7 +321,7 @@ export function CredentialDetailDrawer({
     setErrorEventsError('')
     try {
       // Errors API 使用 Keeper Identity ID 定位凭证，前端不接触 CPA auth_index 等敏感关联字段。
-      const response = await fetchErrorEvents(identityId, controller.signal, undefined, ERROR_EVENTS_PAGE_SIZE)
+      const response = await fetchErrorEvents(identityTarget, controller.signal, undefined, ERROR_EVENTS_PAGE_SIZE)
       if (errorFirstPageControllerRef.current !== controller) return
       setErrorEvents(response.events)
       setErrorEventsNextCursor(response.has_more === true ? response.next_cursor?.trim() || null : null)
@@ -331,7 +340,7 @@ export function CredentialDetailDrawer({
         setErrorEventsLoading(false)
       }
     }
-  }, [activeTab, identityId, onAuthRequired, open, t])
+  }, [activeTab, identityId, identityTarget, onAuthRequired, open, t])
 
   useEffect(() => {
     if (!open || activeTab !== 'errors') return
@@ -439,7 +448,7 @@ export function CredentialDetailDrawer({
     setErrorEventsLoadingMore(true)
     setErrorEventsError('')
     try {
-      const response = await fetchErrorEvents(identityId, controller.signal, cursor, ERROR_EVENTS_PAGE_SIZE)
+      const response = await fetchErrorEvents(identityTarget, controller.signal, cursor, ERROR_EVENTS_PAGE_SIZE)
       if (errorLoadMoreControllerRef.current !== controller) return
       setErrorEvents((current) => appendCredentialErrorEvents(current, response.events))
       setErrorEventsAutoLoadMore(true)
@@ -459,11 +468,11 @@ export function CredentialDetailDrawer({
         setErrorEventsLoadingMore(false)
       }
     }
-  }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, onAuthRequired, t])
+  }, [errorEventsLoading, errorEventsLoadingMore, errorEventsNextCursor, identityId, identityTarget, onAuthRequired, t])
 
   if (!selection || !row || !identity) return null
   // 订阅信息只属于认证文件；AI Provider 即使响应里有该字段也不展示。
-  const subscriptionBilling = selection.kind === 'credential' ? identity.subscription_billing ?? null : null
+  const subscriptionBilling = !keyViewer && selection.kind === 'credential' ? identity.subscription_billing ?? null : null
 
   const accountName = resolveCredentialDetailAccountName(selection)
   const subtitleText = selection.kind === 'credential'
@@ -488,6 +497,7 @@ export function CredentialDetailDrawer({
           className={accountName ? `${styles.drawerTitleSubtitle} ${styles.drawerTitleSubtitleMuted}` : styles.drawerTitleSubtitle}
           data-credential-detail-subtitle=""
         />
+        {selection.kind === 'credential' && <CredentialCooldowns row={selection.row} />}
       </div>
       <div className={styles.drawerTitleBadges}>
         {selection.kind === 'credential' && <CredentialKimiSiteBadge identityType={identity.type} />}
@@ -554,7 +564,7 @@ export function CredentialDetailDrawer({
                 {t('usage_stats.credentials_quota_history_tab')}
               </button>
             ) : null}
-            <button
+            {!keyViewer && <button
               ref={requestsTabRef}
               id={requestsTabId}
               type="button"
@@ -568,7 +578,7 @@ export function CredentialDetailDrawer({
               onKeyDown={handleTabKeyDown}
             >
               {t('usage_stats.credentials_detail_requests_tab')}
-            </button>
+            </button>}
             <button
               ref={errorsTabRef}
               id={errorsTabId}
@@ -607,7 +617,10 @@ export function CredentialDetailDrawer({
           <div className={styles.summaryToolbar}>
             <h3>{t('usage_stats.credentials_detail_cumulative')}</h3>
             {identity.stats_reset_at ? <span>{t('usage_stats.credentials_stats_since', { time: formatCredentialTimestamp(identity.stats_reset_at) ?? identity.stats_reset_at })}</span> : null}
-            {onResetStats ? (
+            {keyViewer && selection.kind === 'credential' && selection.row.expiresAtLabel && (
+              <span>{t('usage_stats.credentials_expiry_tooltip', { value: selection.row.expiresAtLabel })}</span>
+            )}
+            {!keyViewer && onResetStats ? (
               <Button type="button" variant="ghost" size="sm" elevation="flat" className={styles.statsResetButton} disabled={resettingStats} onClick={() => {
                 setStatsResetError('')
                 setResetTarget({ id: identityId, name: row.displayName })
@@ -638,17 +651,21 @@ export function CredentialDetailDrawer({
           </div>
           {selection.kind === 'credential' && identity.plugin_quota_supported !== false ? (
             <section className={styles.overviewSection} data-credential-overview-section="quota">
-              <h3>{t('usage_stats.credentials_detail_quota')}</h3>
+              <div className={styles.summaryToolbar}>
+                <h3>{t('usage_stats.credentials_detail_quota')}</h3>
+                <CredentialQuotaUpdated timestamp={selection.row.quotaRefreshedAt} />
+              </div>
               <div className={styles.quotaRows}><DrawerQuotaPanel key={selectionKey} row={selection.row} variant="detail" quotaUsageMode="current" timeZone={timeZone} /></div>
             </section>
           ) : null}
-          <DrawerModelUsage identityId={identityId} onAuthRequired={onAuthRequired} />
+          <DrawerModelUsage identityId={identityTarget} onAuthRequired={onAuthRequired} />
           </section>
         ) : activeTab === 'quota-history' && hasQuotaHistory ? (
           <section key={activeTab} id={quotaHistoryPanelId} role="tabpanel" aria-labelledby={quotaHistoryTabId} className={`${styles.quotaHistoryPanel} ${styles.tabPanelEnter}`}>
-            <CodexQuotaHistoryPanel key={`${sourceFilter}:${quotaHistoryProvider}`} authIndex={sourceFilter} onAuthRequired={onAuthRequired} />
+            <CodexQuotaHistoryPanel key={`${selectionKey}:${quotaHistoryProvider}`}
+              authIndex={keyViewer ? identityTarget : sourceFilter} onAuthRequired={onAuthRequired} />
           </section>
-        ) : activeTab === 'requests' ? (
+        ) : !keyViewer && activeTab === 'requests' ? (
           <section key={activeTab} id={requestsPanelId} role="tabpanel" aria-labelledby={requestsTabId} className={`${styles.requestsPanel} ${styles.tabPanelEnter}`}>
             {eventsError ? <InlineNotice variant="danger" role="status" className={styles.requestError}>{eventsError}</InlineNotice> : null}
             {eventsError && events.length === 0 ? null : (
@@ -696,7 +713,7 @@ export function CredentialDetailDrawer({
       >
         {statsResetError ? <InlineNotice variant="danger" role="alert" className={styles.statsResetError}>{statsResetError}</InlineNotice> : null}
       </ConfirmModal>
-      {open ? (
+      {open && !keyViewer ? (
         <RequestEventLogModal
           loadingEventId={requestLogLoadingEventId}
           response={requestLogResponse}
@@ -820,7 +837,7 @@ function DrawerModelUsage(props: Omit<Parameters<typeof CredentialModelUsage>[0]
   return <CredentialModelUsage {...props} enabled={enabled} />
 }
 
-export function CredentialSummaryGrid({ selection }: { selection: CredentialDetailSelection }) {
+function CredentialSummaryGrid({ selection }: { selection: CredentialDetailSelection }) {
   const { t } = useTranslation()
   const { row } = selection
   return (

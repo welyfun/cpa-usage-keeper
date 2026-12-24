@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"cpa-usage-keeper/internal/service"
@@ -42,45 +41,46 @@ type usageIdentityModelsResponse struct {
 
 func registerUsageIdentityModelsRoute(router gin.IRoutes, provider service.UsageIdentityProvider) {
 	router.GET("/usage/identities/:id/models", func(c *gin.Context) {
-		reader, ok := provider.(service.UsageIdentityModelsReader)
-		if !ok {
-			c.JSON(http.StatusNotImplemented, gin.H{"error": "usage identity models are not configured"})
-			return
+		if id, ok := parseUsageIdentityID(c); ok {
+			writeUsageIdentityModels(c, provider, id)
 		}
-		id, err := strconv.ParseInt(strings.TrimSpace(c.Param("id")), 10, 64)
-		if err != nil || id <= 0 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid usage identity id"})
-			return
+	})
+}
+
+func writeUsageIdentityModels(c *gin.Context, provider service.UsageIdentityProvider, id int64) {
+	reader, ok := provider.(service.UsageIdentityModelsReader)
+	if !ok {
+		c.JSON(http.StatusNotImplemented, gin.H{"error": "usage identity models are not configured"})
+		return
+	}
+	result, err := reader.GetUsageIdentityModels(c.Request.Context(), id, c.Query("range"))
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrInvalidUsageIdentityModelsRange):
+			c.JSON(http.StatusBadRequest, gin.H{"error": "range must be today, 7d, or 30d"})
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": "usage identity not found"})
+		default:
+			writeInternalError(c, "get usage identity models failed", err)
 		}
-		result, err := reader.GetUsageIdentityModels(c.Request.Context(), id, c.Query("range"))
-		if err != nil {
-			switch {
-			case errors.Is(err, service.ErrInvalidUsageIdentityModelsRange):
-				c.JSON(http.StatusBadRequest, gin.H{"error": "range must be today, 7d, or 30d"})
-			case errors.Is(err, gorm.ErrRecordNotFound):
-				c.JSON(http.StatusNotFound, gin.H{"error": "usage identity not found"})
-			default:
-				writeInternalError(c, "get usage identity models failed", err)
-			}
-			return
-		}
-		models := make([]usageIdentityModelResponse, 0, len(result.Models))
-		for _, model := range result.Models {
-			models = append(models, usageIdentityModelResponse{
-				Model: model.Model,
-				usageIdentityModelTotalsResponse: mapUsageIdentityModelTotals(service.UsageIdentityModelTotals{
-					RequestCount: model.RequestCount, InputTokens: model.InputTokens, OutputTokens: model.OutputTokens,
-					ReasoningTokens: model.ReasoningTokens, CacheReadTokens: model.CacheReadTokens,
-					CacheCreationTokens: model.CacheCreationTokens, TotalTokens: model.TotalTokens,
-					CostUSD: model.CostUSD, UnavailableCostCount: model.UnavailableCostCount,
-				}),
-			})
-		}
-		c.JSON(http.StatusOK, usageIdentityModelsResponse{
-			IdentityID: strconv.FormatInt(id, 10), Range: result.Range, Timezone: result.Timezone,
-			RangeStart: result.RangeStart, RangeEnd: result.RangeEnd, Models: models,
-			Summary: mapUsageIdentityModelTotals(result.Summary),
+		return
+	}
+	models := make([]usageIdentityModelResponse, 0, len(result.Models))
+	for _, model := range result.Models {
+		models = append(models, usageIdentityModelResponse{
+			Model: model.Model,
+			usageIdentityModelTotalsResponse: mapUsageIdentityModelTotals(service.UsageIdentityModelTotals{
+				RequestCount: model.RequestCount, InputTokens: model.InputTokens, OutputTokens: model.OutputTokens,
+				ReasoningTokens: model.ReasoningTokens, CacheReadTokens: model.CacheReadTokens,
+				CacheCreationTokens: model.CacheCreationTokens, TotalTokens: model.TotalTokens,
+				CostUSD: model.CostUSD, UnavailableCostCount: model.UnavailableCostCount,
+			}),
 		})
+	}
+	c.JSON(http.StatusOK, usageIdentityModelsResponse{
+		IdentityID: strconv.FormatInt(id, 10), Range: result.Range, Timezone: result.Timezone,
+		RangeStart: result.RangeStart, RangeEnd: result.RangeEnd, Models: models,
+		Summary: mapUsageIdentityModelTotals(result.Summary),
 	})
 }
 

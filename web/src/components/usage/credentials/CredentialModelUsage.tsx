@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
 import { PortalTooltip, usePortalTooltip, useTooltipDismiss } from '@/components/ui/PortalTooltip'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import type { CredentialDetailTarget } from '@/lib/api'
 import type { UsageIdentityModelsRange, UsageIdentityModelTotals } from '@/lib/types'
 import { calculateCacheReadRate, calculateDisplayInputTokens, calculateDisplayOutputTokens, formatCompactTokenValue, formatUsd } from '@/utils/usage'
 import { USAGE_CHART_TOKEN_COLORS } from '@/utils/usage/chartConfig'
@@ -20,14 +21,14 @@ const TOKEN_PARTS = [
 ] as const
 
 interface CredentialModelUsageProps {
-  identityId: string
+  identityId: CredentialDetailTarget
   onAuthRequired?: () => void
   enabled?: boolean
 }
 
 export function CredentialModelUsage(props: CredentialModelUsageProps) {
   // 身份改变时重置范围，同时立即卸载旧列表及其 Portal tooltip。
-  return <ModelUsage key={props.identityId} {...props} />
+  return <ModelUsage key={JSON.stringify(props.identityId)} {...props} />
 }
 
 function ModelUsage({ identityId, onAuthRequired, enabled = true }: CredentialModelUsageProps) {

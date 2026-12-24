@@ -353,6 +353,22 @@ describe('CodexQuotaHistoryPanel', () => {
     expect(planButton(2).textContent).toContain('subscription_codex_plus')
   })
 
+  it('keeps plans, selectable cycles and window details read-only for API key viewers', async () => {
+    const target = { keyCredentialId: '7' }
+    await act(async () => root.render(<CodexQuotaHistoryPanel authIndex={target} />))
+    expect(cycleCard(2).textContent).toContain('subscription_codex_plus')
+    expect(planButton(2)).toBeNull()
+    expect(container.querySelector('[aria-label="usage_stats.credentials_quota_history_delete_title"]')).toBeNull()
+    await selectCycle(1)
+    await click(detailButton(1))
+    expect(cycleCard(1).getAttribute('data-selected')).toBe('true')
+    expect(detailButton(1).getAttribute('aria-expanded')).toBe('true')
+    await click(windowButton('secondary'))
+    expect(fetchCodexQuotaHistory).toHaveBeenLastCalledWith(target, { windowRole: 'secondary' }, expect.any(AbortSignal))
+    expect(setQuotaCyclePlan).not.toHaveBeenCalled()
+    expect(deleteCodexQuotaHistoryCycle).not.toHaveBeenCalled()
+  })
+
   it('only enables editing for providers with a server options list', async () => {
     fetchCodexQuotaHistory.mockResolvedValueOnce({ ...response, provider: 'zcode', subscription_plan_options: undefined })
     await renderPanel()

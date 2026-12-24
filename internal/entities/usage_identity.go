@@ -10,6 +10,17 @@ const (
 	UsageIdentityAuthTypeAIProvider UsageIdentityAuthType = 2
 )
 
+// CredentialCooldown 仅包含可展示的限制信息，不保留上游错误原文。
+type CredentialCooldown struct {
+	Scope            string    `json:"scope"`
+	ModelKey         string    `json:"model_key,omitempty"`
+	Reason           string    `json:"reason"`
+	RetryAt          time.Time `json:"retry_at"`
+	RemainingSeconds int64     `json:"remaining_seconds"`
+	HTTPStatus       int       `json:"http_status,omitempty"`
+	BackoffLevel     *int      `json:"backoff_level,omitempty"`
+}
+
 // UsageIdentity 是从 CPA credentials 和 provider config 同步出的 usage source 身份实体。
 type UsageIdentity struct {
 	ID            int64  `gorm:"primaryKey;index:idx_usage_identities_auth_type_name_id,priority:3"`
@@ -28,6 +39,8 @@ type UsageIdentity struct {
 	FilePath      *string
 	Priority      *int
 	Disabled      *bool
+	CooldownUntil *time.Time           `gorm:"-" json:"-"` // 兼容 v3，只表示凭证级冷却。
+	Cooldowns     []CredentialCooldown `gorm:"-" json:"-"`
 	Note          *string
 	AccountID     *string
 	ProjectID     *string

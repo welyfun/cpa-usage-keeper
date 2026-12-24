@@ -155,7 +155,7 @@ describe('in-memory demo transport', () => {
     d.close()
   })
 
-  it('shares global credential statistics with an API key without sharing account details', async () => {
+  it('shares credential names and read-only detail views with an API key', async () => {
     const d = createDemoTransport(() => Date.parse('2026-11-13T12:00:00Z'))
     await login(d)
     const admin = await (await d.request(api + '/usage/identities/page?auth_type=1&sort=total_requests&page_size=10')).json()
@@ -164,9 +164,15 @@ describe('in-memory demo transport', () => {
     const viewer = await (await d.request(api + '/key-credentials')).json()
     expect(viewer.total_count).toBe(admin.total_count)
     expect(viewer.identities[0].period_stats.total_requests).toBe(admin.identities[0].total_requests)
-    expect(viewer.identities[0]).not.toHaveProperty('file_name')
+    const { name, displayName, file_name, priority } = admin.identities[0]
+    expect(viewer.identities[0]).toMatchObject({ name, displayName, file_name, priority })
     expect(viewer.identities[0]).not.toHaveProperty('identity')
+    for (const section of ['models', 'errors', 'quota-history']) {
+      expect((await d.request(api + '/key-credentials/codex-plus/' + section)).status).toBe(200)
+      expect((await d.request(api + '/key-credentials/openai-api/' + section)).status).toBe(404)
+    }
     expect((await d.request(api + '/usage/identities/page')).status).toBe(403)
+    expect((await d.request(api + '/quota/history/codex-plus/cycles/1', { method: 'DELETE' })).status).toBe(403)
     d.close()
   })
 

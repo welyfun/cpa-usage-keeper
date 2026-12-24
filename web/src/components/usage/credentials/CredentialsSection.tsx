@@ -105,7 +105,7 @@ export function CredentialsSection(props: CredentialsSectionProps | (CredentialB
         title={t('usage_stats.credentials_title')}
         viewMode={viewMode}
         contentClassName={viewMode === 'cards' ? cardStyles.cardContent : listStyles.listContent}
-        titleHelp={!management ? <span className={styles.viewerMeta}>{t('usage_stats.credentials_viewer_scope')}</span> : (
+        titleHelp={management && (
           <CredentialViewHelp
             mode={viewMode}
             label={t('usage_stats.credentials_view_help_label')}
@@ -181,7 +181,7 @@ export function CredentialsSection(props: CredentialsSectionProps | (CredentialB
           { value: 'total_tokens', label: t('usage_stats.credentials_sort_total_tokens') },
           { value: 'last_used_at', label: t('usage_stats.credentials_sort_last_used') },
           { value: 'subscription_period_end', label: t('usage_stats.credentials_sort_subscription_period_end') },
-        ].filter(({ value }) => management || (value !== 'priority' && value !== 'subscription_period_end'))}
+        ].filter(({ value }) => management || value !== 'subscription_period_end')}
         previousLabel={t('usage_stats.previous_page')}
         nextLabel={t('usage_stats.next_page')}
         rowsPerPageLabel={t('usage_stats.rows_per_page')}
