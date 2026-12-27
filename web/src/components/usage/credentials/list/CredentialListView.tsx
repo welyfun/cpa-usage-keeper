@@ -13,7 +13,7 @@ import { CredentialAliasEditor } from '../CredentialAliasEditor'
 import { CredentialHealthPanel } from '../CredentialHealthPanel'
 import { CredentialStatusToggle } from '../CredentialStatusToggle'
 import { RequestMetric, TonePercent, cacheReadRateTone, formatCredentialNumber, successRateTone } from '../credentialMetrics'
-import { useCredentialExpiryTooltip } from '../CredentialBadges'
+import { CredentialQuotaUpdated, useCredentialExpiryTooltip } from '../CredentialBadges'
 import { CredentialQuotaPanel } from '../quota/CredentialQuotaPanel'
 import { QuotaResetAction } from '../quota/QuotaResetAction'
 import { credentialResetCapabilities, isRowRefreshing } from '../quota/credentialQuotaCapabilities'
@@ -80,7 +80,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
               </button>
             ) : <span>{row.displayName}</span>}
             subtitle={badges(row, onSavePriority)}
-            status={(siwcState || subscriptionBilling) && <>
+            status={(row.quotaRefreshedAt || siwcState || subscriptionBilling) && <>
               {siwcState && <CredentialSIWCStatus state={siwcState} className={listStyles.credentialListSIWCStatus} />}
               {subscriptionBilling && (
                 <CredentialSubscriptionTimer
@@ -92,6 +92,7 @@ export function CredentialListView({ rows, timeZone, quotaUsageMode, contentMode
                   onUndo={onUndoSubscriptionRenewal ? (renewal) => onUndoSubscriptionRenewal(row, renewal) : undefined}
                 />
               )}
+              <CredentialQuotaUpdated timestamp={row.quotaRefreshedAt} />
             </>}
             identityId={rowKey}
             metricsTitle={row.identity.stats_reset_at ? t('usage_stats.credentials_stats_since', { time: formatCredentialTimestamp(row.identity.stats_reset_at) ?? row.identity.stats_reset_at }) : undefined}

@@ -32,6 +32,55 @@ describe('shared credential list', () => {
     act(() => root.unmount())
     container.remove()
     vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('rereads shared files and cached quota each minute, and clears revoked access', async () => {
+    vi.useFakeTimers()
+    const file = { ...page.identities[0], disabled: false }
+    const cooling = { ...file, cooldowns: [{ scope: 'model', model_key: 'demo', reason: 'quota', retry_at: new Date(Date.now() + 120_000).toISOString() }] }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...page, identities: [cooling] }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+      .mockResolvedValueOnce(Response.json({ ...page, identities: [file] }))
+      .mockResolvedValueOnce(Response.json({ items: [{
+        auth_index: 'file', status: 'completed', quota: { id: 'file', quota: [] }, refreshed_at: '2026-12-24T08:00:00+08:00',
+      }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+    vi.stubGlobal('fetch', fetch)
+    const reloadSession = vi.fn().mockResolvedValue(undefined)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={reloadSession} onNavigate={vi.fn()} />))
+    expect(container.querySelector('[data-model-cooldowns="1"]')).not.toBeNull()
+    await act(async () => vi.advanceTimersByTimeAsync(59_999))
+    expect(fetch).toHaveBeenCalledTimes(2)
+    await act(async () => vi.advanceTimersByTimeAsync(1))
+    expect(container.querySelector('[data-model-cooldowns]')).toBeNull()
+    expect(container.textContent).toContain('Quota updated 2026-12-24 08:00:00 UTC+08:00')
+    expect(fetch.mock.calls.map(([url]) => url.split('?')[0])).toEqual([
+      '/api/v1/key-credentials/page', '/api/v1/key-credentials/quota/cache',
+      '/api/v1/key-credentials/page', '/api/v1/key-credentials/quota/cache',
+    ])
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    expect(reloadSession).toHaveBeenCalledOnce()
+    expect(container.textContent).not.toContain('Work')
+    expect(container.textContent).not.toContain('Quota updated')
+  })
+
+  it('keeps a manual quota result when a slower background cache read finishes', async () => {
+    vi.useFakeTimers()
+    const cache = Promise.withResolvers<Response>()
+    const shared = { ...page, canRefreshQuota: true }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(shared))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+      .mockResolvedValueOnce(Response.json(shared))
+      .mockReturnValueOnce(cache.promise)
+      .mockResolvedValueOnce(Response.json({ tasks: [{ authIndex: 'file' }], accepted: 1, rejected: [] }))
+      .mockResolvedValueOnce(Response.json({ authIndex: 'file', status: 'completed', quota: { id: 'file', quota: [] }, refreshed_at: '2026-12-24T09:00:00Z' }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    await act(async () => vi.advanceTimersByTimeAsync(60_000))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Refresh quota for Work"]')!.click())
+    await act(async () => cache.resolve(Response.json({ items: [] })))
+    expect(container.textContent).toContain('Quota updated 2026-12-24 09:00:00 UTC')
   })
 
   it('keeps disabled icons read-only and clears old rows after a failed filter change', async () => {

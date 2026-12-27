@@ -1,6 +1,7 @@
 package test
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"cpa-usage-keeper/internal/api"
 	"cpa-usage-keeper/internal/auth"
+	"cpa-usage-keeper/internal/cpa"
 	"cpa-usage-keeper/internal/entities"
 	"cpa-usage-keeper/internal/pricing"
 	"cpa-usage-keeper/internal/quota"
@@ -26,6 +28,11 @@ type credentialViewer struct {
 }
 
 func credentialViewerFixture(t *testing.T) credentialViewer {
+	t.Helper()
+	return credentialViewerWithOptions(t, service.UsageIdentityServiceOptions{})
+}
+
+func credentialViewerWithOptions(t *testing.T, options service.UsageIdentityServiceOptions) credentialViewer {
 	t.Helper()
 	db := openAPITestDatabase(t)
 	keys := []entities.CPAAPIKey{{ID: 1, APIKey: "local"}, {ID: 2, APIKey: "other"}}
@@ -57,7 +64,8 @@ func credentialViewerFixture(t *testing.T) credentialViewer {
 	t.Cleanup(quotaService.StopRefreshTasks)
 	q := &quotaProviderStub{QuotaProvider: quotaService, cacheResponse: quota.CacheResponse{Items: []quota.CachedQuotaItem{{AuthIndex: "first", FileName: &secret, Error: secret, Quota: &quota.CheckResponse{ID: secret}}, {AuthIndex: "second"}}}}
 	gate := service.NewCostReadGate()
-	router := api.NewRouter(nil, nil, service.NewUsageService(db, pricing.NewCatalog(nil)), nil, config, api.NewAuthHandler(config, sessions), "", api.OptionalProviders{CostReadGate: gate, CPAAPIKeys: service.NewCPAAPIKeyService(db), UsageIdentity: service.NewUsageIdentityService(db), Quota: q, ErrorEvents: service.NewErrorEventService(db)})
+	identities := service.NewUsageIdentityServiceWithOptions(db, nil, options)
+	router := api.NewRouter(nil, nil, service.NewUsageService(db, pricing.NewCatalog(nil)), nil, config, api.NewAuthHandler(config, sessions), "", api.OptionalProviders{CostReadGate: gate, CPAAPIKeys: service.NewCPAAPIKeyService(db), UsageIdentity: identities, Quota: q, ErrorEvents: service.NewErrorEventService(db)})
 	return credentialViewer{db, q, router, &http.Cookie{Name: standardSessionCookieName, Value: token}, gate}
 }
 
@@ -77,6 +85,63 @@ func (v credentialViewer) call(t *testing.T, path, body string, status int) stri
 		t.Fatalf("%s: got %d, want %d: %s", path, resp.Code, status, resp.Body.String())
 	}
 	return resp.Body.String()
+}
+
+func TestCredentialCooldownInAdminAndKeyPages(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	until := now.Add(time.Hour)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v8/management/routing/cooldown/reset" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.URL.Path != "/v8/management/credentials" {
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"files": []any{
+			map[string]any{"auth_index": "first", "unavailable": true, "next_retry_after": until, "cooldowns": []any{
+				map[string]any{"scope": "model", "model_key": "gpt-demo", "reason": "transient_rate_limit", "retry_at": until, "http_status": 429, "backoff_level": 0},
+				map[string]any{"scope": "model", "model_key": "expired", "retry_at": now.Add(-time.Hour)},
+				map[string]any{"scope": "model", "model_key": "other-model", "reason": "private diagnostics", "retry_at": until},
+			}},
+			map[string]any{"auth_index": "second", "unavailable": true, "next_retry_after": until},
+		}})
+	}))
+	defer upstream.Close()
+	client := cpa.NewClient(upstream.URL, "test", time.Second, false)
+	options := service.UsageIdentityServiceOptions{CredentialCooldowns: client.CredentialCooldowns, Now: func() time.Time { return now }}
+	v := credentialViewerWithOptions(t, options)
+	body := v.call(t, "key-credentials/page", "", 200)
+	for _, hidden := range []string{"cooldown_until", `"identity":"second"`, "expired", "private diagnostics"} {
+		if strings.Contains(body, hidden) {
+			t.Fatalf("unexpected %s in shared cooldowns: %s", hidden, body)
+		}
+	}
+	var page struct {
+		Items []struct {
+			Cooldowns []entities.CredentialCooldown `json:"cooldowns"`
+		} `json:"identities"`
+	}
+	if err := json.Unmarshal([]byte(body), &page); err != nil || len(page.Items) != 1 || len(page.Items[0].Cooldowns) != 2 {
+		t.Fatal(body)
+	}
+	model := page.Items[0].Cooldowns[0]
+	if model.Scope != "model" || model.ModelKey != "gpt-demo" || model.Reason != "transient_rate_limit" ||
+		!model.RetryAt.Equal(until) || model.RemainingSeconds != 3600 || model.HTTPStatus != 429 ||
+		model.BackoffLevel == nil || *model.BackoffLevel != 0 || page.Items[0].Cooldowns[1].Reason != "unknown" {
+		t.Fatal(body)
+	}
+	admin := api.NewRouter(nil, nil, nil, nil, api.AuthConfig{}, nil, "", api.OptionalProviders{UsageIdentity: service.NewUsageIdentityServiceWithOptions(v.db, nil, options)})
+	resp := serveAPIGet(admin, "/api/v1/usage/identities/page?auth_type=1")
+	if s := resp.Body.String(); !strings.Contains(s, "gpt-demo") || strings.Count(s, `"cooldown_until"`) != 1 {
+		t.Fatal(s)
+	}
+	if err := client.ResetQuota(t.Context(), "first"); err != nil {
+		t.Fatal(err)
+	}
+	if s := v.call(t, "key-credentials/page", "", 200); strings.Contains(s, "cooldowns") {
+		t.Fatal(s)
+	}
 }
 
 func TestQuotaRefreshCapability(t *testing.T) {

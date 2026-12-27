@@ -581,6 +581,16 @@ export interface UsageSubscriptionBillingRenewResponse {
   undo: UsageSubscriptionBillingSnapshot
 }
 
+export interface CredentialCooldown {
+  scope: 'credential' | 'model'
+  model_key?: string
+  reason: string
+  retry_at: string
+  remaining_seconds?: number
+  http_status?: number
+  backoff_level?: number
+}
+
 export interface UsageIdentity {
   id: string
   name: string
@@ -596,6 +606,8 @@ export interface UsageIdentity {
   file_path?: string
   priority?: number
   disabled: boolean
+  cooldown_until?: string
+  cooldowns?: CredentialCooldown[]
   note?: string
   plugin_quota_supported?: boolean
   quota_refresh_supported?: boolean
@@ -685,6 +697,7 @@ export interface UsageQuotaRow {
 export interface UsageQuotaCheckResponse {
   id: string
   quota: UsageQuotaRow[]
+  refreshed_at?: string
   subscription?: UsageSubscriptionInfo
   rateLimitResetCreditsAvailableCount?: number | null
   claudeResetGrants?: ClaudeResetGrantStatus

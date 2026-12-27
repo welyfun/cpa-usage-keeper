@@ -68,6 +68,7 @@ describe('credential hook coordination', () => {
     expect(mocks.refreshCache).toHaveBeenCalledOnce()
 
     await act(async () => mocks.inspection.mock.calls[0][0].onInspectionCompleted())
+    expect(mocks.refreshPages).toHaveBeenCalledTimes(2)
     expect(mocks.refreshCache).toHaveBeenCalledTimes(2)
   })
 

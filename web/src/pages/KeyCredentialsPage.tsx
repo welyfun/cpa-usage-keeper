@@ -9,9 +9,9 @@ import { buildCredentialProviderSearch, credentialProviderFilterTypes, resolveCr
 import { defaultCredentialListPreferences } from '@/components/usage/credentials/credentialListPreferences'
 import { buildCredentialRows, selectQuotaEligibleAuthIndexes } from '@/components/usage/credentials/credentialViewModels'
 import { ApiError, fetchKeyCredentials, fetchKeyQuotaCache, isCostsBusy } from '@/lib/api'
-import { useQuotaRefreshTasks, type QuotaState } from '@/components/usage/credentials/useQuotaRefreshTasks'
+import { isQuotaRefreshWorking, useQuotaRefreshTasks, type QuotaState } from '@/components/usage/credentials/useQuotaRefreshTasks'
 import type { KeyCredentialsPageResponse, UsageQuotaCheckResponse } from '@/lib/types'
-import { applyQuotaUpdates, cachedQuotaUpdates, type QuotaSnapshot } from '@/components/usage/credentials/useQuotaCache'
+import { applyQuotaUpdates, cachedQuotaUpdates, QUOTA_CACHE_REFRESH_INTERVAL_MS, type QuotaSnapshot } from '@/components/usage/credentials/useQuotaCache'
 import { buildCredentialQuotaStateMap } from '@/components/usage/credentials/useCredentialsTabData'
 
 const readFailure = {
@@ -41,11 +41,13 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
   const [selectedId, setSelectedId] = useState('')
   const refresh = useCallback(() => setVersion(value => value + 1), [])
 
-  const handleFailure = useCallback((error: unknown, source: keyof typeof readFailure = 'detail') => {
+  const handleFailure = useCallback((error: unknown, source: keyof typeof readFailure = 'detail', background = false) => {
     if (error instanceof ApiError && error.status === 401) return onAuthRequired?.()
     const accessChanged = error instanceof ApiError && [403, 404].includes(error.status)
-    if (source !== 'cache' || accessChanged) setSelectedId('')
     setFailure(isCostsBusy(error) ? 'usage_stats.costs_busy' : readFailure[source])
+    // 定时更新遇到临时错误时保留当前页，撤权仍立即清空。
+    if (background && !accessChanged) return
+    if (source !== 'cache' || accessChanged) setSelectedId('')
     // 列表请求失败时清空旧筛选结果；缓存或详情读取失败时保留列表。
     if (source === 'page' || accessChanged) {
       setData(undefined)
@@ -57,6 +59,7 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
     }
   }, [refresh, reloadSession, onAuthRequired])
   const loadFailed = useEffectEvent(handleFailure)
+  const currentQuotaStates = useEffectEvent(() => snapshot.states)
   const viewer = useMemo(() => ({ onAccessChange: (error: ApiError) => handleFailure(error, 'cache') }), [handleFailure])
   const applyRefreshUpdates = useCallback((updates: Record<string, QuotaState>, quotas: Record<string, UsageQuotaCheckResponse> = {}) => {
     setSnapshot(current => applyQuotaUpdates(current, updates, quotas, 'refresh'))
@@ -69,9 +72,14 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
   useEffect(() => {
     const controller = new AbortController()
     const { signal } = controller
-    async function load() {
-      setLoading(true)
-      resetQuotaRefreshTasks()
+    let pending = false
+    async function load(background = false) {
+      if (pending) return
+      pending = true
+      if (!background) {
+        setLoading(true)
+        resetQuotaRefreshTasks()
+      }
       let source: 'page' | 'cache' = 'page'
       try {
         const result = await fetchKeyCredentials(signal, { page, pageSize, activeOnly, types: credentialProviderFilterTypes('credentials', providerFilter) })
@@ -83,26 +91,38 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
         source = 'cache'
         setSelectedId(id => result.canViewDetail && result.identities.some(item => item.id === id) ? id : '')
         setData(result)
-        setSnapshot({ quotas: {}, states: {} })
+        if (background && !result.canRefreshQuota) resetQuotaRefreshTasks()
         const indexes = selectQuotaEligibleAuthIndexes(result.identities)
+        if (!background || !indexes.length) setSnapshot({ quotas: {}, states: {} })
         if (!indexes.length) { setFailure(''); return }
+        const before = background && result.canRefreshQuota ? currentQuotaStates() : undefined
         const { items } = await fetchKeyQuotaCache(indexes, signal)
         if (signal.aborted) return
         setFailure('')
-        setSnapshot(cachedQuotaUpdates(indexes, items))
+        setSnapshot(current => {
+          // 跳过手动刷新中的文件和读取缓存期间已经收到新结果的文件。
+          const unchanged = before ? indexes.filter(index => !isQuotaRefreshWorking(before[index]) && before[index] === current.states[index]) : indexes
+          return cachedQuotaUpdates(unchanged, items)(current)
+        })
       } catch (error) {
-        if (!signal.aborted) loadFailed(error, source)
+        if (!signal.aborted) loadFailed(error, source, background)
       } finally {
-        if (!signal.aborted) setLoading(false)
+        pending = false
+        if (!background && !signal.aborted) setLoading(false)
       }
     }
     void load()
-    return () => controller.abort()
+    const timer = window.setInterval(() => void load(true), QUOTA_CACHE_REFRESH_INTERVAL_MS)
+    return () => {
+      window.clearInterval(timer)
+      controller.abort()
+    }
   }, [version, page, pageSize, activeOnly, providerFilter, resetQuotaRefreshTasks])
 
   const cache = new Map(Object.entries(snapshot.quotas))
   const quotaStates = buildCredentialQuotaStateMap(snapshot.states)
   const rows = buildCredentialRows(data?.identities ?? [], cache, quotaStates)
+  const selected = data?.identities.find(item => item.id === selectedId)
   return <KeyViewerShell {...shell} activePage="credentials" refreshing={loading} onRefresh={refresh}>
     <CredentialProviderFilterBar scope="credentials" typeCounts={data?.type_counts ?? []} value={providerFilter} onChange={value => {
       window.history.replaceState(null, '', window.location.pathname + buildCredentialProviderSearch(window.location.search, value))
@@ -121,7 +141,7 @@ export function KeyCredentialsPage({ reloadSession, ...shell }: Props) {
       onPageChange={value => setFilters({ ...filters, page: value })}
       onPageSizeChange={value => setFilters({ ...filters, pageSize: value, page: 1 })}
       onActiveOnlyChange={value => setFilters({ ...filters, activeOnly: value, page: 1 })} />
-    {data?.canViewDetail && selectedId && <KeyCredentialDetail key={selectedId} id={selectedId} cache={cache} quotaStates={quotaStates}
+    {data?.canViewDetail && selected && <KeyCredentialDetail key={selected.id} identity={selected} cache={cache} quotaStates={quotaStates}
       timeZone={data.timezone} onAuthRequired={onAuthRequired} onClose={() => setSelectedId('')} onError={handleFailure} />}
   </KeyViewerShell>
 }

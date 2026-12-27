@@ -86,10 +86,11 @@ describe('quota cache polling', () => {
   it('removes a previously completed quota when the same auth index fails or leaves the current page', async () => {
     const oldQuota = { id: 'old', quota: [] }
     vi.mocked(fetchUsageQuotaCache)
-      .mockResolvedValueOnce({ items: [{ auth_index: 'auth-1', status: 'completed', quota: oldQuota }] })
+      .mockResolvedValueOnce({ items: [{ auth_index: 'auth-1', status: 'completed', quota: oldQuota, refreshed_at: '2026-05-12T09:00:00Z' }] })
       .mockResolvedValueOnce({ items: [{ auth_index: 'auth-1', status: 'failed', error: 'expired' }] })
     await act(async () => root.render(<Harness enabled />))
     expect(latest!.quotaResponseByAuthIndex['auth-1']?.id).toBe('old')
+    expect(latest!.quotaResponseByAuthIndex['auth-1']?.refreshed_at).toBe('2026-05-12T09:00:00Z')
     await act(async () => latest!.refreshQuotaCache())
     expect(latest!.quotaResponseByAuthIndex).toEqual({})
     expect(latest!.quotaStateByAuthIndex['auth-1']?.refreshStatus).toBe('failed')

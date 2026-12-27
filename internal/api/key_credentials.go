@@ -62,10 +62,17 @@ func registerKeyCredentials(router *gin.RouterGroup, access service.CredentialAc
 				name = row.DisplayName
 			}
 			// 使用列表白名单，不让管理员详情新增的字段自动出现在此接口。
-			items = append(items, gin.H{"id": row.ID, "identity": row.Identity, "type": row.Type, "auth_type": row.AuthType, "auth_type_name": row.AuthTypeName,
+			shared := gin.H{"id": row.ID, "identity": row.Identity, "type": row.Type, "auth_type": row.AuthType, "auth_type_name": row.AuthTypeName,
 				"displayName": name, "name": name, "provider": row.Provider, "priority": row.Priority, "disabled": row.Disabled, "plugin_quota_supported": row.PluginQuotaSupported, "quota_refresh_supported": row.QuotaRefreshSupported,
 				"total_requests": row.TotalRequests, "success_count": row.SuccessCount, "failure_count": row.FailureCount, "input_tokens": row.InputTokens,
-				"cache_read_tokens": row.CacheReadTokens, "total_tokens": row.TotalTokens, "period_stats": row.PeriodStats, "last_used_at": row.LastUsedAt, "credential_health": row.CredentialHealth})
+				"cache_read_tokens": row.CacheReadTokens, "total_tokens": row.TotalTokens, "period_stats": row.PeriodStats, "last_used_at": row.LastUsedAt, "credential_health": row.CredentialHealth}
+			if row.CooldownUntil != nil {
+				shared["cooldown_until"] = row.CooldownUntil
+			}
+			if len(row.Cooldowns) > 0 {
+				shared["cooldowns"] = row.Cooldowns
+			}
+			items = append(items, shared)
 		}
 		counts := make([]usageIdentityTypeCount, 0, len(result.TypeCounts))
 		for _, item := range result.TypeCounts {

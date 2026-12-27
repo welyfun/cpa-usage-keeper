@@ -67,6 +67,7 @@ export interface CredentialRow {
   quota: UsageQuotaRow[]
   quotaResetCreditsAvailableCount?: number | null
   claudeResetGrants?: ClaudeResetGrantStatus
+  quotaRefreshedAt?: string
   quotaLoading: boolean
   quotaError?: string
   refreshStatus?: 'queued' | 'running' | 'completed' | 'failed'
@@ -206,6 +207,7 @@ export function buildCredentialRows(
       windowCacheReadRate: windowCacheReadRate(identity.credential_health),
       tokensEstimated: identity.type?.trim().toLowerCase() === 'doubaowork',
       quota,
+      quotaRefreshedAt: quotaResponse?.refreshed_at,
       quotaResetCreditsAvailableCount: quotaResponse?.rateLimitResetCreditsAvailableCount,
       claudeResetGrants: quotaResponse?.claudeResetGrants,
       quotaLoading: state?.quotaLoading ?? false,

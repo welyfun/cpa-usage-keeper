@@ -102,19 +102,24 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     authIndexes: currentAuthIndexes,
     onAuthRequired,
   })
+  const refreshCredentialPages = credentialPages.refresh
+  const refresh = useCallback(async () => {
+    await Promise.all([refreshCredentialPages(), refreshQuotaCache()])
+  }, [refreshCredentialPages, refreshQuotaCache])
   const quotaRefreshTasks = useQuotaRefreshTasks({
     enabled: enabledCredentials,
     currentAuthIndexes,
     quotaStateByAuthIndex,
     applyRefreshUpdates,
     onAuthRequired,
+    onRefreshSettled: refreshCredentialPages,
   })
   const { refreshQuotaForAuthIndex, resetQuotaRefreshTasks } = quotaRefreshTasks
   const { quotaResetStateByAuthIndex, resetQuotaForAuthIndex } = useQuotaReset({ refreshQuotaForAuthIndex, onNotice })
   const quotaInspection = useQuotaInspection({
     enabled: enabledCredentials,
     onAuthRequired,
-    onInspectionCompleted: refreshQuotaCache,
+    onInspectionCompleted: refresh,
   })
   const { refreshQuotaInspectionStatus, resetQuotaInspection } = quotaInspection
 
@@ -132,11 +137,6 @@ export function useCredentialsTabData({ enabledCredentials, enabledAiProviders, 
     () => buildAiProviderCredentialRows(credentialPages.aiProviderIdentities),
     [credentialPages.aiProviderIdentities],
   )
-  const refreshCredentialPages = credentialPages.refresh
-  const refresh = useCallback(async () => {
-    await Promise.all([refreshCredentialPages(), refreshQuotaCache()])
-  }, [refreshCredentialPages, refreshQuotaCache])
-
   const refreshAfterRecalculation = useCallback(async () => {
     // 当前页观察到重算终态后，先清三类旧响应归属，再只读取 Keeper 缓存与巡检状态。
     resetQuotaCache()

@@ -284,7 +284,7 @@ export function useCredentialPages({ enabledCredentials, enabledAiProviders, onA
     controllerRef.current?.abort()
     controllerRef.current = null
     const replace = (items: UsageIdentity[]) => items.map((item) => item.id === updated.id
-      ? { ...updated, credential_health: item.credential_health }
+      ? { ...updated, credential_health: item.credential_health, cooldown_until: item.cooldown_until, cooldowns: item.cooldowns }
       : item)
     if (updated.auth_type === 1) {
       setCredentialIdentities(replace)

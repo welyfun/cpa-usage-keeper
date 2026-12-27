@@ -16,6 +16,16 @@ type CredentialsResponse struct {
 	Files []Credential `json:"files"`
 }
 
+// Cooldown 是 CPA 返回的一条凭证或模型重试限制。倒计时按 RetryAt 计算，避免复用缓存的剩余秒数。
+type Cooldown struct {
+	Scope        string    `json:"scope"`
+	ModelKey     string    `json:"model_key"`
+	Reason       string    `json:"reason"`
+	RetryAt      time.Time `json:"retry_at"`
+	HTTPStatus   int       `json:"http_status"`
+	BackoffLevel *int      `json:"backoff_level"`
+}
+
 // Credential 保存凭证列表中单个凭证的原始响应字段。
 type Credential struct {
 	AuthIndex         string                    `json:"auth_index"`
@@ -39,6 +49,8 @@ type Credential struct {
 	SIWCStatus        *string                   `json:"siwc_status"`
 	SIWCExpiresAt     *time.Time                `json:"siwc_expires_at"`
 	Unavailable       bool                      `json:"unavailable"`
+	NextRetryAfter    *time.Time                `json:"next_retry_after,omitempty"`
+	Cooldowns         []Cooldown                `json:"cooldowns"`
 	RuntimeOnly       bool                      `json:"runtime_only"`
 	Account           string                    `json:"account,omitempty"`
 	ProjectID         string                    `json:"project_id,omitempty"`

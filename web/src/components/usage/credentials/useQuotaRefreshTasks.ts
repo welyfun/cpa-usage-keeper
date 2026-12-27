@@ -21,6 +21,7 @@ interface UseQuotaRefreshTasksOptions {
   quotaStateByAuthIndex: Record<string, QuotaState>
   applyRefreshUpdates: (states: Record<string, QuotaState>, quotas?: Record<string, UsageQuotaCheckResponse>) => void
   onAuthRequired?: () => void
+  onRefreshSettled?: () => void
 }
 
 export interface QuotaRefreshTasksState {
@@ -32,7 +33,7 @@ export interface QuotaRefreshTasksState {
   resetQuotaRefreshTasks: () => void
 }
 
-export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateByAuthIndex, applyRefreshUpdates, onAuthRequired, viewer }: UseQuotaRefreshTasksOptions): QuotaRefreshTasksState {
+export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateByAuthIndex, applyRefreshUpdates, onAuthRequired, onRefreshSettled, viewer }: UseQuotaRefreshTasksOptions): QuotaRefreshTasksState {
   const [pendingRefreshTasks, setPendingRefreshTasks] = useState<PendingRefreshTask[]>([])
   const [batchRefreshSubmitting, setBatchRefreshSubmitting] = useState(false)
   const [quotaRefreshError, setQuotaRefreshError] = useState('')
@@ -92,7 +93,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
             settledAuthIndexes.add(task.authIndex)
           }
           if (response.status === 'completed' && response.quota) {
-            quotaResponseUpdates[task.authIndex] = response.quota
+            quotaResponseUpdates[task.authIndex] = { ...response.quota, refreshed_at: response.refreshed_at }
           }
         } catch (nextError) {
           if (!isCurrent()) {
@@ -123,6 +124,11 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
       if (settledAuthIndexes.size > 0) {
         setPendingRefreshTasks((current) => current.filter((task) => !settledAuthIndexes.has(task.authIndex)))
       }
+      // 冷却状态来自认证文件列表，等整批任务结束后只重读一次。
+      if (settledAuthIndexes.size === pendingRefreshTasks.length) {
+        onRefreshSettled?.()
+        return
+      }
       // 当前轮完成后再延迟下一轮，避免请求慢时多个轮询批次重叠。
       timer = window.setTimeout(() => {
         void poll()
@@ -141,7 +147,7 @@ export function useQuotaRefreshTasks({ enabled, currentAuthIndexes, quotaStateBy
         window.clearTimeout(timer)
       }
     }
-  }, [enabled, onAuthRequired, pendingRefreshTasks, applyRefreshUpdates, resetQuotaRefreshTasks, viewer])
+  }, [enabled, onAuthRequired, onRefreshSettled, pendingRefreshTasks, applyRefreshUpdates, resetQuotaRefreshTasks, viewer])
 
   const startQuotaRefresh = useCallback(async (authIndexes: string[], source: PendingRefreshTask['source']) => {
     if (authIndexes.length === 0) {
@@ -264,7 +270,7 @@ export function buildQuotaRefreshTaskErrorUpdate(authIndex: string, error: unkno
   }
 }
 
-function isQuotaRefreshWorking(state: QuotaState | undefined): boolean {
+export function isQuotaRefreshWorking(state: QuotaState | undefined): boolean {
   return state?.refreshStatus === 'queued' || state?.refreshStatus === 'running'
 }
 

@@ -63,6 +63,8 @@ type usageIdentityResponse struct {
 	FilePath                   *string                        `json:"file_path,omitempty"`
 	Priority                   *int                           `json:"priority,omitempty"`
 	Disabled                   bool                           `json:"disabled"`
+	CooldownUntil              *time.Time                     `json:"cooldown_until,omitempty"`
+	Cooldowns                  []entities.CredentialCooldown  `json:"cooldowns,omitempty"`
 	Note                       *string                        `json:"note,omitempty"`
 	SIWCBindSupported          *bool                          `json:"siwc_bind_supported"`
 	SIWCBound                  *bool                          `json:"siwc_bound"`
@@ -376,6 +378,8 @@ func mapUsageIdentityResponseWithHealth(item entities.UsageIdentity, health *ser
 		FilePath:                   filePath,
 		Priority:                   item.Priority,
 		Disabled:                   disabled,
+		CooldownUntil:              item.CooldownUntil,
+		Cooldowns:                  item.Cooldowns,
 		Note:                       item.Note,
 		SIWCBindSupported:          item.SIWCBindSupported,
 		SIWCBound:                  item.SIWCBound,
