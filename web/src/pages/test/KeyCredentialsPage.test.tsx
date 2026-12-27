@@ -35,6 +35,24 @@ describe('shared credential list', () => {
     vi.useRealTimers()
   })
 
+  it('shows subscription and expiry badges in both views without details or cached quota', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-01T08:00:00+08:00'))
+    const file = { ...page.identities[0], disabled: false, subscription: { provider: 'codex', plan: 'pro-10x' }, active_until: '2026-12-08T08:00:00+08:00' }
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ ...page, canViewDetail: false, canRefreshQuota: false, identities: [file] }))
+      .mockResolvedValueOnce(Response.json({ items: [] }))
+    vi.stubGlobal('fetch', fetch)
+    await act(async () => root.render(<KeyCredentialsPage reloadSession={vi.fn()} onNavigate={vi.fn()} />))
+    for (const mode of ['cards', 'list']) {
+      if (mode === 'list') await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="List view"]')!.click())
+      expect(container.textContent).toContain('Pro 10x')
+      const badge = container.querySelector('[aria-label*="Expires at: 2026-12-08 08:00:00 UTC+08:00"]')
+      expect(badge?.textContent).toBe('7d')
+      expect(container.querySelector('[data-credential-detail-trigger]')).toBeNull()
+    }
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
   it('rereads shared files and cached quota each minute, and clears revoked access', async () => {
     vi.useFakeTimers()
     const file = { ...page.identities[0], disabled: false }

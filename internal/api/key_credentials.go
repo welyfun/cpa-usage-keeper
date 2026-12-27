@@ -66,6 +66,12 @@ func registerKeyCredentials(router *gin.RouterGroup, access service.CredentialAc
 				"displayName": name, "name": name, "provider": row.Provider, "priority": row.Priority, "disabled": row.Disabled, "plugin_quota_supported": row.PluginQuotaSupported, "quota_refresh_supported": row.QuotaRefreshSupported,
 				"total_requests": row.TotalRequests, "success_count": row.SuccessCount, "failure_count": row.FailureCount, "input_tokens": row.InputTokens,
 				"cache_read_tokens": row.CacheReadTokens, "total_tokens": row.TotalTokens, "period_stats": row.PeriodStats, "last_used_at": row.LastUsedAt, "credential_health": row.CredentialHealth}
+			if row.Subscription != nil {
+				shared["subscription"] = viewerSubscription(row.Subscription)
+			}
+			if row.ActiveUntil != nil {
+				shared["active_until"] = row.ActiveUntil
+			}
 			if row.CooldownUntil != nil {
 				shared["cooldown_until"] = row.CooldownUntil
 			}
@@ -163,7 +169,19 @@ func viewerQuota(index string, data *quota.CheckResponse) *quota.CheckResponse {
 	if data == nil {
 		return nil
 	}
-	return &quota.CheckResponse{ID: index, Quota: data.Quota}
+	return &quota.CheckResponse{ID: index, Quota: data.Quota, Subscription: viewerSubscription(data.Subscription)}
+}
+
+// 列表、额度缓存和手动刷新只共享绘制套餐徽标需要的字段。
+func viewerSubscription(info *quota.SubscriptionInfo) *quota.SubscriptionInfo {
+	if info == nil {
+		return nil
+	}
+	badge := &quota.SubscriptionInfo{Provider: info.Provider, Plan: info.Plan}
+	if info.Provider == "zcode" {
+		badge.TierName = info.TierName
+	}
+	return badge
 }
 
 func viewerQuotaIndexes(c *gin.Context, access service.CredentialAccessProvider, refresh bool) ([]string, bool) {

@@ -330,6 +330,45 @@ func TestKeyCredentialCostReadGate(t *testing.T) {
 	v.call(t, "key-credentials/page", "", 200)
 }
 
+func TestKeyCredentialBadges(t *testing.T) {
+	v := credentialViewerFixture(t)
+	until := time.Now().Add(10 * 24 * time.Hour).Truncate(time.Second)
+	if err := v.db.Model(&entities.UsageIdentity{}).Where("id = 1").Updates(entities.UsageIdentity{
+		SubscriptionPlan: new("prolite"), SubscriptionTierID: new("private-tier"), ActiveUntil: &until,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 仅授予列表权限，未命中额度缓存时也能显示已保存的套餐及到期时间。
+	body := v.call(t, "key-credentials/page", "", 200)
+	var page struct {
+		Items []struct {
+			Subscription quota.SubscriptionInfo `json:"subscription"`
+			ActiveUntil  time.Time              `json:"active_until"`
+		} `json:"identities"`
+	}
+	if err := json.Unmarshal([]byte(body), &page); err != nil || len(page.Items) != 1 {
+		t.Fatal(body)
+	}
+	row := page.Items[0]
+	if row.Subscription.Provider != "codex" || row.Subscription.Plan != "pro-10x" || !row.ActiveUntil.Equal(until) ||
+		strings.Contains(body, "private-tier") || strings.Contains(body, "subscription_billing") {
+		t.Fatal(body)
+	}
+	v.call(t, "key-credentials/1", "", 403)
+
+	latest := &quota.CheckResponse{Subscription: &quota.SubscriptionInfo{Provider: "codex", Plan: "pro-20x", TierID: "private-tier"}}
+	v.quota.cacheResponse.Items[0].Quota = latest
+	cache := v.call(t, "key-credentials/quota/cache", `{"auth_indexes":["first"]}`, 200)
+	v.permissions(t, false, true)
+	v.quota.taskResponse = quota.RefreshTaskResponse{AuthIndex: "first", Status: "completed", Quota: latest}
+	task := v.call(t, "key-credentials/quota/refresh/first", "", 200)
+	for _, result := range []string{cache, task} {
+		if !strings.Contains(result, `"plan":"pro-20x"`) || strings.Contains(result, "private-tier") {
+			t.Fatal(result)
+		}
+	}
+}
+
 func TestKeyCredentialScope(t *testing.T) {
 	v := credentialViewerFixture(t)
 	const page = "key-credentials/page"

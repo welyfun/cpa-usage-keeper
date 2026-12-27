@@ -55,6 +55,8 @@ describe('credential access in the API key viewer', () => {
     await act(async () => root.render(<KeyCredentialsPage reloadSession={reload} onNavigate={vi.fn()} onAuthRequired={logout} />))
     const card = container.querySelector('[data-credential-identity="codex-pro20"]')!
     expect(card).not.toBeNull()
+    expect(card.textContent).toContain('Pro 20x')
+    expect(card.querySelector('[aria-label*="Expires at: 2026-11-27 12:00:00 UTC"]')).not.toBeNull()
     expect(container.querySelectorAll('[data-credential-card]')).toHaveLength(1)
     expect(calls.map(url => url.split('?')[0])).toEqual(['/api/v1/key-credentials/page', '/api/v1/key-credentials/quota/cache'])
     const detail = [...card.querySelectorAll('button')].find(button => button.textContent?.includes('***ro20'))

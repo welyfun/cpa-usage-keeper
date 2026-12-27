@@ -118,6 +118,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
     return { id, name: id, alias: state.alias, displayName: state.alias || id, auth_type: authType, auth_type_name: authType === 1 ? 'oauth' : 'apikey',
       identity: id, type: definition.type, provider: definition.provider, prefix: '',
       ...(definition.plan ? { subscription: { provider: definition.provider, plan: definition.plan } } : {}),
+      ...(definition.type === 'codex' && !definition.quotaErrorStatus ? { active_until: iso(sessionStart + 2 * week) } : {}),
       ...(state.subscriptionBilling ? { subscription_billing: demoSubscriptionBillingView(state.subscriptionBilling, end) } : {}),
       ...(authType === 1 ? { file_name: `${id}.json`, quota_refresh_supported: true } : {}), priority: state.priority, disabled: state.disabled, is_deleted: state.deleted, total_requests: rows.length,
       success_count: rows.filter(e => !e.failed).length, failure_count: rows.filter(e => e.failed).length,
@@ -574,7 +575,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const page = Math.max(1, Number(p.get('page')) || 1), size = Math.max(1, Math.min(200, Number(p.get('page_size')) || 50))
         const result = { identities: rows.slice((page - 1) * size, page * size), total_count: rows.length, page, page_size: size, total_pages: Math.ceil(rows.length / size), type_counts: counts } satisfies UsageIdentitiesPageResponse
         if (!keyOnly) return json(result)
-        return json({ ...result, canViewDetail, canRefreshQuota, timezone: DEMO_TIMEZONE, identities: result.identities.map(({ id, identity, type, provider, auth_type, auth_type_name, alias, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at }) => ({
+        return json({ ...result, canViewDetail, canRefreshQuota, timezone: DEMO_TIMEZONE, identities: result.identities.map(({ id, identity, type, provider, auth_type, auth_type_name, alias, priority, disabled, subscription, active_until, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at }) => ({
+          subscription, active_until,
           id, identity, type, provider, auth_type, auth_type_name, name: alias || `***${id.slice(-4)}`, displayName: alias || `***${id.slice(-4)}`, priority, disabled, plugin_quota_supported, quota_refresh_supported, credential_health, period_stats, total_requests, success_count, failure_count, input_tokens, cache_read_tokens, total_tokens, last_used_at,
         })) })
       }
@@ -738,7 +740,7 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
             items.push({ auth_index: id, file_name: `${id}.json`, status: 'completed', quota: quota(id), refreshed_at: iso(clock()), expires_at: iso(clock() + 3600000) })
           }
         }
-        if (keyOnly) return json({ items: items.map(({ auth_index, quota, status }) => ({ auth_index, status, quota: quota && { id: auth_index, quota: quota.quota } })) })
+        if (keyOnly) return json({ items: items.map(({ auth_index, quota, status }) => ({ auth_index, status, quota: quota && { id: auth_index, quota: quota.quota, subscription: quota.subscription } })) })
         return json({ items } satisfies UsageQuotaCacheResponse)
       }
       if ((path === '/quota/refresh' || path === '/key-credentials/quota/refresh') && method === 'POST') {
@@ -792,7 +794,8 @@ export function createDemoTransport(clock: () => number = Date.now, options: Dem
         const id = decodeURIComponent(viewerTask[1])
         if (!shared.includes(id)) return error('Not found', 404)
         if (activeIdentity(id)?.definition.quotaErrorStatus) return json({ authIndex: id, status: 'failed' })
-        return json({ authIndex: id, status: 'completed', quota: { id, quota: quota(id).quota } })
+        const result = quota(id)
+        return json({ authIndex: id, status: 'completed', quota: { id, quota: result.quota, subscription: result.subscription } })
       }
       const quotaMatch = /^\/quota\/(refresh|history|reset-credits|claude-reset-grants)\/([^/]+)(?:\/cycles\/(\d+)(\/subscription-plan)?)?$/.exec(path)
       if (quotaMatch) {
