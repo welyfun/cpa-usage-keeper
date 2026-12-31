@@ -63,6 +63,7 @@ type UsageIdentityProvider interface {
 type UsageIdentityServiceOptions struct {
 	OnDisplayNameChanged func(entities.UsageIdentity)
 	CredentialCooldowns  func(context.Context) map[string][]credentials.Cooldown
+	OnMetadataChanged    func()
 	Now                  func() time.Time
 }
 
@@ -86,6 +87,7 @@ type usageIdentityService struct {
 	now                  func() time.Time
 	onDisplayNameChanged func(entities.UsageIdentity)
 	credentialCooldowns  func(context.Context) map[string][]credentials.Cooldown
+	onMetadataChanged    func()
 }
 
 func NewUsageIdentityService(db *gorm.DB) UsageIdentityProvider {
@@ -102,9 +104,12 @@ func NewUsageIdentityServiceWithOptions(db *gorm.DB, recentUsage *repository.Usa
 		now = time.Now
 	}
 	return &usageIdentityService{
-		db: db, recentUsage: recentUsage, now: now,
+		db:                   db,
+		recentUsage:          recentUsage,
+		now:                  now,
 		onDisplayNameChanged: options.OnDisplayNameChanged,
 		credentialCooldowns:  options.CredentialCooldowns,
+		onMetadataChanged:    options.OnMetadataChanged,
 	}
 }
 
@@ -224,6 +229,9 @@ func (s *usageIdentityService) UpdateUsageIdentityAlias(ctx context.Context, id 
 	}
 	if s.onDisplayNameChanged != nil {
 		s.onDisplayNameChanged(updated)
+	}
+	if s.onMetadataChanged != nil {
+		s.onMetadataChanged()
 	}
 	return updated, nil
 }

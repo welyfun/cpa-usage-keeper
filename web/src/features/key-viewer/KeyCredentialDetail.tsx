@@ -10,13 +10,14 @@ interface Props {
   identity: UsageIdentity
   timeZone: string
   cache: Map<string, UsageQuotaCheckResponse>
+  cacheFailed: boolean
   quotaStates: Map<string, CredentialQuotaState>
   onAuthRequired?: () => void
   onClose: () => void
   onError: (error: unknown) => void
 }
 
-export function KeyCredentialDetail({ identity, cache, quotaStates, timeZone, onClose, onAuthRequired, onError }: Props) {
+export function KeyCredentialDetail({ identity, cache, cacheFailed, quotaStates, timeZone, onClose, onAuthRequired, onError }: Props) {
   const { id } = identity
   const [detail, setDetail] = useState<UsageIdentity>()
   const failed = useEffectEvent(onError)
@@ -45,7 +46,7 @@ export function KeyCredentialDetail({ identity, cache, quotaStates, timeZone, on
   if (!detail) return null
   const [row] = buildCredentialRows([{
     ...detail, disabled: identity.disabled, cooldowns: identity.cooldowns, cooldown_until: identity.cooldown_until,
-  }], cache, quotaStates)
+  }], cache, quotaStates, cacheFailed)
   return <ViewerDetailReads.Provider value={reads}>
     <CredentialDetailDrawer open selection={{ kind: 'credential', row }} timeZone={timeZone} onClose={onClose} onAuthRequired={onAuthRequired} />
   </ViewerDetailReads.Provider>
